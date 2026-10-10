@@ -24,6 +24,9 @@ class ChannelRegistry:
     def code_for(self, username: str, group: str) -> str:
         """Return the channel's code, assigning the next free one on first use."""
         row = self._by_username.get(username)
+        if row is not None and group and row["group"] != group:  # regrouped in the channel list
+            row["group"] = group
+            self._save()
         if row is None:
             n = 1 + max((int(r["code"][2:]) for r in self._by_username.values()), default=0)
             row = {

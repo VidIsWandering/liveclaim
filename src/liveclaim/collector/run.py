@@ -3,8 +3,11 @@
 Record one session now:
     uv run python -m liveclaim.collector.run record <username> --group koc --minutes 60
 
-Watch a channel list and record whoever goes live, within the parallel/per-channel limits:
-    uv run python -m liveclaim.collector.run watch private/channels/selected.csv
+Watch a channel list and record whoever goes live, within the parallel/per-channel limits;
+from --until on, start nothing new and exit once running sessions finish:
+    uv run python -m liveclaim.collector.run watch private/channels/selected.csv --until 01:00
+
+Day-to-day operation goes through liveclaim.collector.ctl (docs/07-van-hanh-thu-thap.md).
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import sys
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from TikTokLive.client.web.web_client import TikTokWebClient
@@ -71,6 +74,27 @@ class Limits:
     counted_min_seconds: int = 1200  # shorter sessions do not use up a channel's quota
 
 
+def next_clock_time(hhmm: str, now: datetime | None = None) -> datetime:
+    """The next local time at HH:MM (today if still ahead, else tomorrow)."""
+    now = now or datetime.now()
+    hour, minute = map(int, hhmm.split(":"))
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return target if target > now else target + timedelta(days=1)
+
+
+def group_minutes(roots: list[Path]) -> Counter:
+    """Recorded minutes per channel group, to give under-represented groups first pick."""
+    minutes: Counter = Counter()
+    for root in roots:
+        for manifest in root.glob("*/manifest.json"):
+            try:
+                m = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            minutes[m["group"]] += m.get("duration_s", 0) / 60
+    return minutes
+
+
 def session_history(roots: list[Path], counted_min_seconds: int) -> tuple[Counter, Counter]:
     """Count recorded sessions per channel code: (total, today in local time)."""
     total: Counter = Counter()
@@ -91,7 +115,7 @@ def session_history(roots: list[Path], counted_min_seconds: int) -> tuple[Counte
 
 
 async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: int, poll_s: int, pilot: bool,
-                postprocess: bool = True) -> None:
+                postprocess: bool = True, until: datetime | None = None) -> None:
     anon = Anonymizer(cfg.anon_salt)
     registry = ChannelRegistry(cfg.channels_dir / "channel_codes.csv")
     catalog = ProductCatalog(cfg.catalog_path)
@@ -106,7 +130,12 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         loop.add_signal_handler(sig, stopping.set)
     loop.add_signal_handler(signal.SIGUSR1, draining.set)
 
+    if until is not None:
+        log.info("watching until %s, then draining", until.strftime("%Y-%m-%d %H:%M"))
     while not stopping.is_set():
+        if until is not None and datetime.now() >= until and not draining.is_set():
+            log.info("reached --until; starting nothing new, waiting for %d running session(s)", len(running))
+            draining.set()
         candidates = load_candidates(selected)  # re-read so the list can be edited while running
         codes = {c.username: registry.code_for(c.username, c.group) for c in candidates}  # file order
         for code, (_, task) in list(running.items()):
@@ -133,7 +162,9 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 postprocessing = asyncio.create_task(postprocess_in_background(pending))
         shares = channel_shares(roots, limits.counted_min_seconds)
         total, today = session_history(roots, limits.counted_min_seconds)
+        recorded = group_minutes(roots)
         random.shuffle(candidates)
+        candidates.sort(key=lambda c: recorded[c.group])  # least-recorded group first; stable sort keeps shuffle
         web = TikTokWebClient()
         try:
             for c in candidates:
@@ -163,6 +194,9 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         except TimeoutError:
             pass
 
+    if postprocessing is not None and not postprocessing.done():
+        log.info("waiting for background post-processing to finish...")
+        await postprocessing
     log.info("stopping %d recorder(s)...", len(running))
     for rec, _ in running.values():
         rec.stop()
@@ -194,6 +228,7 @@ def main() -> None:
     w.add_argument("--per-channel-daily", type=int, default=Limits.per_channel_daily)
     w.add_argument("--poll", type=int, default=180, help="seconds between live checks")
     w.add_argument("--no-postprocess", action="store_true", help="do not post-process finished sessions")
+    w.add_argument("--until", help="HH:MM local time: start nothing new afterwards, exit when sessions finish")
     for p in (r, w):
         p.add_argument("--minutes", type=int, default=60)
         p.add_argument("--pilot", action="store_true", help="tag sessions as pilot data")
@@ -214,8 +249,9 @@ def main() -> None:
         asyncio.run(record_one(cfg, args.username.lstrip("@"), args.group, args.minutes, args.pilot))
     else:
         limits = Limits(args.max_parallel, args.per_channel_total, args.per_channel_daily)
+        until = next_clock_time(args.until) if args.until else None
         asyncio.run(watch(cfg, args.selected, limits, args.minutes, args.poll, args.pilot,
-                          postprocess=not args.no_postprocess))
+                          postprocess=not args.no_postprocess, until=until))
 
 
 if __name__ == "__main__":

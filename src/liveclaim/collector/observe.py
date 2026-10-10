@@ -20,6 +20,7 @@ from pathlib import Path
 from TikTokLive.client.web.web_client import TikTokWebClient
 
 from liveclaim.collector.channels import Candidate, load_candidates
+from liveclaim.collector.run import next_clock_time
 from liveclaim.collector.tiktok import RoomStatus, fetch_room_status
 
 
@@ -66,7 +67,9 @@ async def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--interval", type=int, default=0, help="seconds between polls; 0 = poll once")
     ap.add_argument("--delay", type=float, default=1.5, help="seconds between requests")
+    ap.add_argument("--until", help="HH:MM local time to stop polling")
     args = ap.parse_args()
+    until = next_clock_time(args.until) if args.until else None
 
     while True:
         candidates = load_candidates(args.candidates)  # re-read so new candidates are picked up
@@ -75,7 +78,7 @@ async def main() -> None:
         append_observations(args.out, candidates, statuses)
         print(f"== {datetime.now().isoformat(timespec='seconds')}")
         print_table(candidates, statuses)
-        if not args.interval:
+        if not args.interval or (until is not None and datetime.now() >= until):
             break
         await asyncio.sleep(max(0.0, args.interval - (time.monotonic() - started)))
 
