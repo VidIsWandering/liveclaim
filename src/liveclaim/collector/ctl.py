@@ -28,7 +28,13 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from liveclaim.collector.archive import ARCHIVED_FILE, archive_session, verify_processed
+from liveclaim.collector.archive import (
+    ARCHIVED_FILE,
+    archive_session,
+    repair_killed_parts,
+    verify_processed,
+)
+from liveclaim.collector.audit import audit_session
 from liveclaim.collector.channels import load_candidates
 from liveclaim.collector.config import CollectorConfig
 from liveclaim.collector.postprocess import PROCESSED_FILE, process_session
@@ -289,6 +295,9 @@ async def cmd_wrapup(cfg: CollectorConfig, delete_raw: bool) -> None:
         if (d / ARCHIVED_FILE).exists() and not delete_raw:
             continue
         problems = verify_processed(d)
+        if problems and repair_killed_parts(d):
+            print(f"repaired the video header of {d.name}; re-checking")
+            problems = verify_processed(d)
         if problems:
             failed.append((d.name, problems))
             continue
@@ -296,6 +305,9 @@ async def cmd_wrapup(cfg: CollectorConfig, delete_raw: bool) -> None:
         archived += 1
         print(f"archived {d.name}: {rec['archived_mb']:.0f} MB to D:"
               + (f", raw video deleted ({rec['raw_video_mb']:.0f} MB freed)" if delete_raw else ""))
+        _, flags = audit_session(cfg.archive_dir / d.name)
+        for flag in flags:
+            print(f"  quality flag: {flag}")
     for name, problems in failed:
         print(f"NOT archived {name}: {'; '.join(problems)}")
     print(f"\n{archived} session(s) archived, {len(failed)} need attention\n")

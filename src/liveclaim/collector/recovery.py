@@ -10,39 +10,18 @@ can be post-processed and archived like any other.
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
 import re
 import shutil
-import subprocess
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from liveclaim.collector.archive import media_duration
+from liveclaim.collector.media import media_duration, repair_flv, sha256_file
 from liveclaim.collector.recorder import MANIFEST_SCHEMA, RECORDING_FILE
 
 _PART_START = re.compile(r"^--- (video_\d{2}\.flv) (\S+)$")
-
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def repair_flv(path: Path) -> None:
-    """Remux a cut-off FLV so its header reports the real duration (it still says the planned -t)."""
-    tmp = path.with_suffix(".remux.flv")
-    done = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(path), "-c", "copy", "-f", "flv",
-                           str(tmp)], capture_output=True, check=False)
-    if done.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-        tmp.replace(path)
-    else:
-        tmp.unlink(missing_ok=True)
 
 
 def _iso_ms(ms: int) -> str:
@@ -91,7 +70,7 @@ def recover_interrupted(session_dir: Path) -> dict[str, Any]:
         start = part_starts.get(path.name, started_ms)
         parts.append({"file": path.name, "started_ms": start, "ended_ms": start + int(duration * 1000),
                       "exit_code": None, "duration_s": round(duration, 2), "size": path.stat().st_size,
-                      "sha256": _sha256(path)})
+                      "sha256": sha256_file(path)})
         last_ms = max(last_ms, start + int(duration * 1000))
 
     room = {}
@@ -114,7 +93,7 @@ def recover_interrupted(session_dir: Path) -> dict[str, Any]:
         "video_parts": parts,
         "events": {"file": gz.name, "count": sum(by_method.values()), "by_method": dict(by_method.most_common()),
                    "ws_connects": None, "size": gz.stat().st_size if gz.exists() else 0,
-                   "sha256": _sha256(gz) if gz.exists() else None},
+                   "sha256": sha256_file(gz) if gz.exists() else None},
         "errors": ["recovered after the recorder stopped unexpectedly"],
         "tool_versions": {},
     }

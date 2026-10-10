@@ -36,6 +36,7 @@ from TikTokLive.events import LiveEndEvent
 
 from liveclaim.collector.anonymize import Anonymizer
 from liveclaim.collector.events import decode_message
+from liveclaim.collector.media import repair_flv
 from liveclaim.collector.tiktok import RoomStatus, fetch_room_status
 
 MANIFEST_SCHEMA = 1
@@ -273,8 +274,8 @@ class SessionRecorder:
                     w.cancel()
                 if proc.returncode is None:  # stop requested: let ffmpeg close the file cleanly
                     proc.terminate()
-                    try:
-                        await asyncio.wait_for(proc.wait(), 10)
+                    try:  # longer than -rw_timeout: ffmpeg may be blocked on a dead network read
+                        await asyncio.wait_for(proc.wait(), 30)
                     except TimeoutError:
                         proc.kill()
                         await proc.wait()
@@ -321,6 +322,8 @@ class SessionRecorder:
             if not path.exists() or path.stat().st_size == 0:
                 path.unlink(missing_ok=True)
                 continue
+            if p.exit_code != 0:  # killed or failed: the FLV header may still carry the planned duration
+                await asyncio.to_thread(repair_flv, path)
             parts.append({**p.__dict__, **(await _ffprobe(path)), "size": path.stat().st_size, "sha256": _sha256(path)})
 
         if st.stop_requested.is_set():

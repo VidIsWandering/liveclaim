@@ -9,30 +9,18 @@ the staging copy is removed afterwards, raw video included.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
-import subprocess
 import time
 from pathlib import Path
 from typing import Any
 
+from liveclaim.collector.media import media_duration, repair_flv, sha256_file
 from liveclaim.collector.postprocess import KEYFRAME_INTERVAL_S, PROCESSED_FILE
 
 ARCHIVED_FILE = "archived.json"
 RAW_GLOB = "video_*.flv"
 DURATION_TOLERANCE_S = 3.0
-
-
-def media_duration(path: Path) -> float:
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-        capture_output=True, text=True, check=False,
-    )
-    try:
-        return float(out.stdout.strip())
-    except ValueError:
-        return 0.0
 
 
 def verify_processed(session_dir: Path) -> list[str]:
@@ -62,14 +50,6 @@ def verify_processed(session_dir: Path) -> list[str]:
     return problems
 
 
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def archive_session(session_dir: Path, archive_root: Path, delete_raw: bool = False) -> dict[str, Any]:
     problems = verify_processed(session_dir)
     if problems:
@@ -87,7 +67,7 @@ def archive_session(session_dir: Path, archive_root: Path, delete_raw: bool = Fa
             raise OSError(f"size mismatch after copying {src}")
         copied += src.stat().st_size
     manifest = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
-    if manifest["events"]["sha256"] and _sha256(dest / "events.jsonl.gz") != manifest["events"]["sha256"]:
+    if manifest["events"]["sha256"] and sha256_file(dest / "events.jsonl.gz") != manifest["events"]["sha256"]:
         raise OSError(f"{session_dir.name}: archived events.jsonl.gz checksum mismatch")
     raw_bytes = sum(p.stat().st_size for p in session_dir.glob(RAW_GLOB))
     record = {
@@ -103,3 +83,26 @@ def archive_session(session_dir: Path, archive_root: Path, delete_raw: bool = Fa
     else:
         (session_dir / ARCHIVED_FILE).write_text(json.dumps(record, indent=1), encoding="utf-8")
     return record
+
+
+def repair_killed_parts(session_dir: Path) -> bool:
+    """Remux video parts whose ffmpeg was killed and refresh their manifest entries.
+
+    Recordings made before the recorder repaired such parts itself keep the planned ``-t``
+    duration in the FLV header, which fails verification. Returns whether anything changed.
+    """
+    manifest_path = session_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    changed = False
+    for part in manifest["video_parts"]:
+        path = session_dir / part["file"]
+        if part.get("exit_code") in (0, None) or not path.exists():
+            continue
+        repair_flv(path)
+        duration = round(media_duration(path), 2)
+        if abs(duration - part["duration_s"]) > DURATION_TOLERANCE_S:
+            part.update(duration_s=duration, size=path.stat().st_size, sha256=sha256_file(path))
+            changed = True
+    if changed:
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return changed
