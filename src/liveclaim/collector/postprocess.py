@@ -4,7 +4,7 @@ One ffmpeg pass per video part (decode once, four outputs):
 
     audio_NN.m4a         original AAC, stream copy (archival audio)
     audio16k_NN.flac     16 kHz mono (ASR / VAD input)
-    keyframes/NN_KKKKK.jpg  one 720p frame every 5 s
+    keyframes/NN_KKKKK.jpg  one frame every 5 s, 540x960
     evidence_NN.mp4      480 px wide, 10 fps, for labeling and alert evidence
 
 then Silero VAD (sherpa-onnx) finds speech. Livestream hosts talk over background music almost
@@ -50,8 +50,8 @@ def ffmpeg_command(src: Path, out: Path, part: int, threads: int) -> list[str]:
     return [
         "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-threads", str(threads), "-i", str(src),
         "-map", "0:a:0", "-vn", "-c:a", "copy", str(out / f"audio_{nn}.m4a"),
-        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "flac", str(out / f"audio16k_{nn}.flac"),
-        "-map", "0:v:0", "-an", "-vf", f"fps=1/{KEYFRAME_INTERVAL_S}", "-q:v", "3",
+        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", "-c:a", "flac", str(out / f"audio16k_{nn}.flac"),
+        "-map", "0:v:0", "-an", "-vf", f"fps=1/{KEYFRAME_INTERVAL_S},scale=540:-2", "-q:v", "4",
         str(out / "keyframes" / f"{nn}_%05d.jpg"),
         "-map", "0:v:0", "-map", "0:a:0", "-vf", "scale=480:-2,fps=10", "-c:v", "libx264", "-preset", "veryfast",
         "-crf", "30", "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", str(out / f"evidence_{nn}.mp4"),
