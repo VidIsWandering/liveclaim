@@ -16,6 +16,7 @@ Layout of a finished session (all names use the channel code, never the account 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import gzip
 import hashlib
 import json
@@ -70,16 +71,16 @@ class VideoPart:
 class SessionState:
     session_id: str
     started_ms: int
-    deadline: float  # time.monotonic() deadline
+    deadline: float  # epoch seconds. Wall clock on purpose: in WSL2 time.monotonic() ran 2.4% slow
+    stop_requested: asyncio.Event
     live_ended: asyncio.Event = field(default_factory=asyncio.Event)
-    stop_requested: asyncio.Event = field(default_factory=asyncio.Event)
     event_counts: Counter = field(default_factory=Counter)
     video_parts: list[VideoPart] = field(default_factory=list)
     ws_connects: int = 0
     errors: list[str] = field(default_factory=list)
 
     def remaining(self) -> float:
-        return self.deadline - time.monotonic()
+        return self.deadline - time.time()
 
     def done(self) -> bool:
         return self.remaining() <= 0 or self.live_ended.is_set() or self.stop_requested.is_set()
@@ -129,12 +130,12 @@ class SessionRecorder:
         self.pilot = pilot
         self.require_shop = require_shop
         self.state: SessionState | None = None
+        self._stop = asyncio.Event()  # set by stop(), possibly before the session state exists
         self.log = logging.getLogger(f"recorder.{channel_code}")
 
     def stop(self) -> None:
-        """Ask a running recording to finish early (it still finalizes its manifest)."""
-        if self.state is not None:
-            self.state.stop_requested.set()
+        """Ask the recording to finish early (it still finalizes its manifest); safe at any time."""
+        self._stop.set()
 
     async def run(self, status: RoomStatus | None = None) -> dict[str, Any] | None:
         """Record until the time limit, the end of the live, or stop(). Returns the manifest."""
@@ -148,6 +149,8 @@ class SessionRecorder:
             room = await self._room_metadata(web, int(status.room_id))
         finally:
             await web.close()
+        if self._stop.is_set():
+            return None
         if room.get("age_restricted"):
             self.log.info("skipped: room requires login (age restricted)")
             return None
@@ -162,7 +165,7 @@ class SessionRecorder:
         handler = logging.FileHandler(out / "recorder.log", encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         self.log.addHandler(handler)
-        self.state = SessionState(session_id, now_ms, time.monotonic() + self.max_seconds)
+        self.state = SessionState(session_id, now_ms, now_ms / 1000 + self.max_seconds, stop_requested=self._stop)
         (out / "room.json").write_text(json.dumps(room, ensure_ascii=False, indent=1), encoding="utf-8")
         self.log.info("recording %s (%s %s, %s)", session_id, variant.quality, variant.resolution, status.title)
 
@@ -205,6 +208,7 @@ class SessionRecorder:
         while not st.done():
             client = ArchivingClient(unique_id=f"@{self.username}", sink=sink)
             client.on(LiveEndEvent)(lambda _e: st.live_ended.set())
+            task = None
             try:
                 task = await client.start(fetch_live_check=False, room_id=room_id)
                 st.ws_connects += 1
@@ -218,14 +222,23 @@ class SessionRecorder:
                 st.errors.append(f"ws: {type(exc).__name__}: {exc}"[:300])
                 self.log.warning("websocket error: %s", exc)
             finally:
-                try:
-                    await client.disconnect(close_client=True)
-                except Exception as exc:
-                    self.log.debug("disconnect failed: %r", exc)
+                await self._close_client(client, task)
             if not st.done():
                 self.log.info("websocket closed early; reconnecting in %.0fs", backoff)
                 await self._sleep_unless_done(backoff)
                 backoff = min(backoff * 2, 60)
+
+    async def _close_client(self, client: ArchivingClient, task: asyncio.Task | None) -> None:
+        """Disconnect, but never hang: TikTokLive's disconnect() waits forever on its websocket task
+        when called while the connection is still being established."""
+        try:
+            await asyncio.wait_for(client.disconnect(close_client=True), timeout=10)
+        except (TimeoutError, Exception) as exc:
+            self.log.warning("websocket did not close cleanly (%r); cancelling it", exc)
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                await asyncio.wait_for(task, timeout=5)
 
     async def _record_video(self, out: Path, flv_url: str | None) -> None:
         st = self.state

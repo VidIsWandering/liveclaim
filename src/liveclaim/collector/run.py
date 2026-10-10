@@ -100,9 +100,11 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
     retry_after: dict[str, float] = {}  # code -> monotonic time; channels found unrecordable
     postprocessing: asyncio.Task | None = None
     stopping = asyncio.Event()
+    draining = asyncio.Event()  # SIGUSR1: start nothing new, exit once running sessions finish
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stopping.set)
+    loop.add_signal_handler(signal.SIGUSR1, draining.set)
 
     while not stopping.is_set():
         candidates = load_candidates(selected)  # re-read so the list can be edited while running
@@ -119,6 +121,12 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
             await screen_pending([cfg.staging_dir], catalog)
         except Exception as exc:  # screening is advisory; never stop collecting over it
             log.warning("screening failed: %r", exc)
+        if draining.is_set():
+            if not running:
+                log.info("drained: no session running, exiting")
+                break
+            await asyncio.wait([t for _, t in running.values()], timeout=10)
+            continue
         if postprocess and (postprocessing is None or postprocessing.done()):
             pending = next_unprocessed(cfg.staging_dir)
             if pending is not None:
