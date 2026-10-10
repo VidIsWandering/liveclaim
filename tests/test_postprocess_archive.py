@@ -56,3 +56,25 @@ def test_process_verify_and_archive(tmp_path):
 
     archive_session(session, tmp_path / "archive2", delete_raw=True)
     assert not session.exists()
+
+
+def test_recover_interrupted_session(tmp_path):
+    from liveclaim.collector.recovery import recover_interrupted
+
+    session = make_session(tmp_path / "staging", seconds=8)
+    (session / "manifest.json").unlink()
+    (session / "events.jsonl.gz").unlink()
+    (session / "events.jsonl").write_text(
+        json.dumps({"recv_ms": 1_000_000 + 7_000, "method": "WebcastChatMessage", "size": 3, "data": {}}) + "\n"
+        + '{"recv_ms": 1000009000, "method": "Webcast'  # cut off mid-write
+    )
+    (session / "recording.json").write_text(json.dumps(
+        {"channel_code": "CH99", "group": "seller", "started_ms": 1_000_000, "deadline_ms": 4_600_000}))
+    (session / "ffmpeg.log").write_text("--- video_00.flv 1970-01-01T00:16:40.500+00:00\n")
+
+    m = recover_interrupted(session)
+    assert m["end_reason"] == "interrupted" and m["group"] == "seller"
+    assert m["events"]["count"] == 1 and not (session / "events.jsonl").exists()
+    assert m["video_parts"][0]["started_ms"] == 1_000_500
+    assert 7 <= m["video_parts"][0]["duration_s"] <= 9
+    assert verify_processed(session) == ["not post-processed"]

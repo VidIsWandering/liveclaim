@@ -39,6 +39,7 @@ from liveclaim.collector.events import decode_message
 from liveclaim.collector.tiktok import RoomStatus, fetch_room_status
 
 MANIFEST_SCHEMA = 1
+RECORDING_FILE = "recording.json"  # written at start: lets status/recovery know group and deadline
 PREFERRED_QUALITIES = ("hd", "sd", "ld", "origin")  # only "hd" (720p) was offered in Oct 2026 probes
 ROOM_FIELDS = ("title", "has_commerce_goods", "user_count", "like_count", "start_time", "create_time")
 
@@ -167,6 +168,13 @@ class SessionRecorder:
         self.log.addHandler(handler)
         self.state = SessionState(session_id, now_ms, now_ms / 1000 + self.max_seconds, stop_requested=self._stop)
         (out / "room.json").write_text(json.dumps(room, ensure_ascii=False, indent=1), encoding="utf-8")
+        (out / RECORDING_FILE).write_text(json.dumps({
+            "session_id": session_id, "channel_code": self.channel_code, "group": self.group,
+            "pilot": self.pilot, "started_ms": now_ms, "deadline_ms": int(self.state.deadline * 1000),
+            "live_started_at": _utc(status.started_at * 1000) if status.started_at else None,
+            "stream": {"quality": variant.quality, "resolution": variant.resolution,
+                       "advertised_bitrate_bps": variant.bitrate_bps, "vcodec": variant.vcodec},
+        }, indent=1), encoding="utf-8")
         self.log.info("recording %s (%s %s, %s)", session_id, variant.quality, variant.resolution, status.title)
 
         try:
@@ -232,13 +240,17 @@ class SessionRecorder:
         """Disconnect, but never hang: TikTokLive's disconnect() waits forever on its websocket task
         when called while the connection is still being established."""
         try:
-            await asyncio.wait_for(client.disconnect(close_client=True), timeout=10)
+            # Not close_client=True: TikTokLiveClient.close() calls run_until_complete() on the running
+            # loop, which would cancel every task in it (all other recordings) if it did not raise.
+            await asyncio.wait_for(client.disconnect(), timeout=10)
         except (TimeoutError, Exception) as exc:
             self.log.warning("websocket did not close cleanly (%r); cancelling it", exc)
         if task is not None and not task.done():
             task.cancel()
             with contextlib.suppress(BaseException):
                 await asyncio.wait_for(task, timeout=5)
+        with contextlib.suppress(Exception):
+            await client.web.close()
 
     async def _record_video(self, out: Path, flv_url: str | None) -> None:
         st = self.state
