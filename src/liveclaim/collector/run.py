@@ -15,6 +15,7 @@ import json
 import logging
 import random
 import signal
+import sys
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -27,6 +28,7 @@ from TikTokLive.client.web.web_settings import WebDefaults
 from liveclaim.collector.anonymize import Anonymizer
 from liveclaim.collector.channels import load_candidates
 from liveclaim.collector.config import CollectorConfig
+from liveclaim.collector.postprocess import PROCESSED_FILE
 from liveclaim.collector.products import ProductCatalog
 from liveclaim.collector.recorder import SessionRecorder
 from liveclaim.collector.registry import ChannelRegistry
@@ -35,6 +37,30 @@ from liveclaim.collector.tiktok import fetch_room_status
 
 log = logging.getLogger("collector")
 UNRECORDABLE_RETRY_S = 1800
+POSTPROCESS_FAILED = "postprocess.failed"
+
+
+async def postprocess_in_background(session_dir: Path) -> None:
+    """Post-process one finished session in a low-priority subprocess (CPU stays free for recording)."""
+    with (session_dir / "postprocess.log").open("a", encoding="utf-8") as out:
+        proc = await asyncio.create_subprocess_exec(
+            "nice", "-n", "10", sys.executable, "-m", "liveclaim.collector.postprocess", str(session_dir),
+            "--threads", "2", stdout=out, stderr=out,
+        )
+        code = await proc.wait()
+    if code != 0:
+        (session_dir / POSTPROCESS_FAILED).write_text(f"exit {code}\n", encoding="utf-8")
+        log.error("post-processing %s failed (exit %s), see postprocess.log", session_dir.name, code)
+    else:
+        log.info("post-processed %s", session_dir.name)
+
+
+def next_unprocessed(staging_dir: Path) -> Path | None:
+    for manifest in sorted(staging_dir.glob("*/manifest.json")):
+        d = manifest.parent
+        if not (d / PROCESSED_FILE).exists() and not (d / POSTPROCESS_FAILED).exists():
+            return d
+    return None
 
 
 @dataclass(frozen=True)
@@ -64,13 +90,15 @@ def session_history(roots: list[Path], counted_min_seconds: int) -> tuple[Counte
     return total, today
 
 
-async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: int, poll_s: int, pilot: bool) -> None:
+async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: int, poll_s: int, pilot: bool,
+                postprocess: bool = True) -> None:
     anon = Anonymizer(cfg.anon_salt)
     registry = ChannelRegistry(cfg.channels_dir / "channel_codes.csv")
     catalog = ProductCatalog(cfg.catalog_path)
     off_domain_logged: set[str] = set()
     running: dict[str, tuple[SessionRecorder, asyncio.Task]] = {}
     retry_after: dict[str, float] = {}  # code -> monotonic time; channels found unrecordable
+    postprocessing: asyncio.Task | None = None
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -91,6 +119,10 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
             await screen_pending([cfg.staging_dir], catalog)
         except Exception as exc:  # screening is advisory; never stop collecting over it
             log.warning("screening failed: %r", exc)
+        if postprocess and (postprocessing is None or postprocessing.done()):
+            pending = next_unprocessed(cfg.staging_dir)
+            if pending is not None:
+                postprocessing = asyncio.create_task(postprocess_in_background(pending))
         shares = channel_shares(roots, limits.counted_min_seconds)
         total, today = session_history(roots, limits.counted_min_seconds)
         random.shuffle(candidates)
@@ -153,6 +185,7 @@ def main() -> None:
     w.add_argument("--per-channel-total", type=int, default=Limits.per_channel_total)
     w.add_argument("--per-channel-daily", type=int, default=Limits.per_channel_daily)
     w.add_argument("--poll", type=int, default=180, help="seconds between live checks")
+    w.add_argument("--no-postprocess", action="store_true", help="do not post-process finished sessions")
     for p in (r, w):
         p.add_argument("--minutes", type=int, default=60)
         p.add_argument("--pilot", action="store_true", help="tag sessions as pilot data")
@@ -173,7 +206,8 @@ def main() -> None:
         asyncio.run(record_one(cfg, args.username.lstrip("@"), args.group, args.minutes, args.pilot))
     else:
         limits = Limits(args.max_parallel, args.per_channel_total, args.per_channel_daily)
-        asyncio.run(watch(cfg, args.selected, limits, args.minutes, args.poll, args.pilot))
+        asyncio.run(watch(cfg, args.selected, limits, args.minutes, args.poll, args.pilot,
+                          postprocess=not args.no_postprocess))
 
 
 if __name__ == "__main__":
