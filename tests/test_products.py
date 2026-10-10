@@ -49,3 +49,13 @@ def test_classes_outside_skincare():
     assert (makeup.domain_class, makeup.in_domain) == ("makeup", False)
     assert food.domain_class == "other"
     assert missing.error == "no_product_data" and missing.domain_class == "unknown"
+
+
+def test_off_domain_verdicts():
+    from liveclaim.collector.screening import is_off_domain
+
+    assert not is_off_domain([])
+    assert is_off_domain([0.16])  # one clearly makeup-heavy session
+    assert not is_off_domain([0.6])  # one borderline session: wait for more data
+    assert is_off_domain([0.6, 0.65])
+    assert not is_off_domain([0.9, 0.6])

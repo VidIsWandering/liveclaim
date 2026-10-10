@@ -27,8 +27,10 @@ from TikTokLive.client.web.web_settings import WebDefaults
 from liveclaim.collector.anonymize import Anonymizer
 from liveclaim.collector.channels import load_candidates
 from liveclaim.collector.config import CollectorConfig
+from liveclaim.collector.products import ProductCatalog
 from liveclaim.collector.recorder import SessionRecorder
 from liveclaim.collector.registry import ChannelRegistry
+from liveclaim.collector.screening import channel_shares, is_off_domain, screen_pending
 from liveclaim.collector.tiktok import fetch_room_status
 
 log = logging.getLogger("collector")
@@ -65,6 +67,8 @@ def session_history(roots: list[Path], counted_min_seconds: int) -> tuple[Counte
 async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: int, poll_s: int, pilot: bool) -> None:
     anon = Anonymizer(cfg.anon_salt)
     registry = ChannelRegistry(cfg.channels_dir / "channel_codes.csv")
+    catalog = ProductCatalog(cfg.catalog_path)
+    off_domain_logged: set[str] = set()
     running: dict[str, tuple[SessionRecorder, asyncio.Task]] = {}
     retry_after: dict[str, float] = {}  # code -> monotonic time; channels found unrecordable
     stopping = asyncio.Event()
@@ -82,7 +86,13 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                     log.error("recorder %s crashed: %r", code, task.exception())
                 elif task.result() is None:  # live but not recordable (login wall, no shop cart)
                     retry_after[code] = time.monotonic() + UNRECORDABLE_RETRY_S
-        total, today = session_history([cfg.staging_dir, cfg.archive_dir], limits.counted_min_seconds)
+        roots = [cfg.staging_dir, cfg.archive_dir]
+        try:
+            await screen_pending([cfg.staging_dir], catalog)
+        except Exception as exc:  # screening is advisory; never stop collecting over it
+            log.warning("screening failed: %r", exc)
+        shares = channel_shares(roots, limits.counted_min_seconds)
+        total, today = session_history(roots, limits.counted_min_seconds)
         random.shuffle(candidates)
         web = TikTokWebClient()
         try:
@@ -92,6 +102,11 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 code = codes[c.username]
                 if (code in running or retry_after.get(code, 0) > time.monotonic()
                         or total[code] >= limits.per_channel_total or today[code] >= limits.per_channel_daily):
+                    continue
+                if is_off_domain(shares.get(code, [])):
+                    if code not in off_domain_logged:
+                        log.info("skipping %s: in-domain product share %s", code, [f"{s:.0%}" for s in shares[code]])
+                        off_domain_logged.add(code)
                     continue
                 status = await fetch_room_status(web, c.username)
                 await asyncio.sleep(1.0 + random.random())
