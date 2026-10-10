@@ -1,0 +1,28 @@
+# Secrets and private mappings (real channel accounts never enter git)
+.env
+private/
+
+# Collected data, model weights, local outputs
+data/
+models/
+*.flv
+*.mp4
+*.ts
+*.flac
+*.wav
+*.onnx
+*.gguf
+*.safetensors
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
