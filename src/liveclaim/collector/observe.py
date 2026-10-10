@@ -68,8 +68,8 @@ async def main() -> None:
     ap.add_argument("--delay", type=float, default=1.5, help="seconds between requests")
     args = ap.parse_args()
 
-    candidates = load_candidates(args.candidates)
     while True:
+        candidates = load_candidates(args.candidates)  # re-read so new candidates are picked up
         started = time.monotonic()
         statuses = await poll_once(candidates, args.delay)
         append_observations(args.out, candidates, statuses)
