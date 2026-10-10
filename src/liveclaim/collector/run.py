@@ -1,0 +1,165 @@
+"""Collector entry points.
+
+Record one session now:
+    uv run python -m liveclaim.collector.run record <username> --group koc --minutes 60
+
+Watch a channel list and record whoever goes live, within the parallel/per-channel limits:
+    uv run python -m liveclaim.collector.run watch private/channels/selected.csv
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import random
+import signal
+import time
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from TikTokLive.client.web.web_client import TikTokWebClient
+from TikTokLive.client.web.web_settings import WebDefaults
+
+from liveclaim.collector.anonymize import Anonymizer
+from liveclaim.collector.channels import load_candidates
+from liveclaim.collector.config import CollectorConfig
+from liveclaim.collector.recorder import SessionRecorder
+from liveclaim.collector.registry import ChannelRegistry
+from liveclaim.collector.tiktok import fetch_room_status
+
+log = logging.getLogger("collector")
+UNRECORDABLE_RETRY_S = 1800
+
+
+@dataclass(frozen=True)
+class Limits:
+    max_parallel: int = 3
+    per_channel_total: int = 5
+    per_channel_daily: int = 1
+    counted_min_seconds: int = 1200  # shorter sessions do not use up a channel's quota
+
+
+def session_history(roots: list[Path], counted_min_seconds: int) -> tuple[Counter, Counter]:
+    """Count recorded sessions per channel code: (total, today in local time)."""
+    total: Counter = Counter()
+    today: Counter = Counter()
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    for root in roots:
+        for manifest in root.glob("*/manifest.json"):
+            try:
+                m = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if m.get("duration_s", 0) < counted_min_seconds:
+                continue
+            total[m["channel_code"]] += 1
+            started_local = datetime.fromtimestamp(m["started_ms"] / 1000).strftime("%Y-%m-%d")
+            today[m["channel_code"]] += started_local == today_str
+    return total, today
+
+
+async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: int, poll_s: int, pilot: bool) -> None:
+    anon = Anonymizer(cfg.anon_salt)
+    registry = ChannelRegistry(cfg.channels_dir / "channel_codes.csv")
+    running: dict[str, tuple[SessionRecorder, asyncio.Task]] = {}
+    retry_after: dict[str, float] = {}  # code -> monotonic time; channels found unrecordable
+    stopping = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stopping.set)
+
+    while not stopping.is_set():
+        candidates = load_candidates(selected)  # re-read so the list can be edited while running
+        codes = {c.username: registry.code_for(c.username, c.group) for c in candidates}  # file order
+        for code, (_, task) in list(running.items()):
+            if task.done():
+                running.pop(code)
+                if task.exception():
+                    log.error("recorder %s crashed: %r", code, task.exception())
+                elif task.result() is None:  # live but not recordable (login wall, no shop cart)
+                    retry_after[code] = time.monotonic() + UNRECORDABLE_RETRY_S
+        total, today = session_history([cfg.staging_dir, cfg.archive_dir], limits.counted_min_seconds)
+        random.shuffle(candidates)
+        web = TikTokWebClient()
+        try:
+            for c in candidates:
+                if stopping.is_set() or len(running) >= limits.max_parallel:
+                    break
+                code = codes[c.username]
+                if (code in running or retry_after.get(code, 0) > time.monotonic()
+                        or total[code] >= limits.per_channel_total or today[code] >= limits.per_channel_daily):
+                    continue
+                status = await fetch_room_status(web, c.username)
+                await asyncio.sleep(1.0 + random.random())
+                if not status.live or not status.variants:
+                    continue
+                rec = SessionRecorder(username=c.username, channel_code=code, group=c.group,
+                                      staging_dir=cfg.staging_dir, anon=anon, max_seconds=minutes * 60, pilot=pilot)
+                running[code] = (rec, asyncio.create_task(rec.run(status), name=code))
+                log.info("started %s (%s) — %d/%d recording", code, c.group, len(running), limits.max_parallel)
+        finally:
+            await web.close()
+        try:
+            await asyncio.wait_for(stopping.wait(), timeout=poll_s)
+        except TimeoutError:
+            pass
+
+    log.info("stopping %d recorder(s)...", len(running))
+    for rec, _ in running.values():
+        rec.stop()
+    await asyncio.gather(*(t for _, t in running.values()), return_exceptions=True)
+
+
+async def record_one(cfg: CollectorConfig, username: str, group: str, minutes: int, pilot: bool) -> None:
+    registry = ChannelRegistry(cfg.channels_dir / "channel_codes.csv")
+    rec = SessionRecorder(username=username, channel_code=registry.code_for(username, group), group=group,
+                          staging_dir=cfg.staging_dir, anon=Anonymizer(cfg.anon_salt),
+                          max_seconds=minutes * 60, pilot=pilot)
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, rec.stop)
+    manifest = await rec.run()
+    print(json.dumps(manifest, ensure_ascii=False, indent=1) if manifest else "not recordable right now")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="LiveClaim TikTok LIVE collector")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("record", help="record one session now")
+    r.add_argument("username")
+    r.add_argument("--group", default="unknown")
+    w = sub.add_parser("watch", help="record selected channels whenever they go live")
+    w.add_argument("selected", type=Path)
+    w.add_argument("--max-parallel", type=int, default=Limits.max_parallel)
+    w.add_argument("--per-channel-total", type=int, default=Limits.per_channel_total)
+    w.add_argument("--per-channel-daily", type=int, default=Limits.per_channel_daily)
+    w.add_argument("--poll", type=int, default=180, help="seconds between live checks")
+    for p in (r, w):
+        p.add_argument("--minutes", type=int, default=60)
+        p.add_argument("--pilot", action="store_true", help="tag sessions as pilot data")
+    args = ap.parse_args()
+
+    cfg = CollectorConfig.from_env()
+    cfg.staging_dir.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s",
+        handlers=[logging.StreamHandler(), logging.FileHandler(cfg.staging_dir / "collector.log", encoding="utf-8")],
+    )
+    for noisy in ("TikTokLive", "httpx"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    if cfg.euler_api_key:
+        WebDefaults.tiktok_sign_api_key = cfg.euler_api_key
+
+    if args.cmd == "record":
+        asyncio.run(record_one(cfg, args.username.lstrip("@"), args.group, args.minutes, args.pilot))
+    else:
+        limits = Limits(args.max_parallel, args.per_channel_total, args.per_channel_daily)
+        asyncio.run(watch(cfg, args.selected, limits, args.minutes, args.poll, args.pilot))
+
+
+if __name__ == "__main__":
+    main()
