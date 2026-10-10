@@ -194,13 +194,13 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         except TimeoutError:
             pass
 
-    if postprocessing is not None and not postprocessing.done():
-        log.info("waiting for background post-processing to finish...")
-        await postprocessing
     log.info("stopping %d recorder(s)...", len(running))
     for rec, _ in running.values():
         rec.stop()
     await asyncio.gather(*(t for _, t in running.values()), return_exceptions=True)
+    if postprocessing is not None and not postprocessing.done():
+        log.info("waiting for background post-processing to finish...")
+        await postprocessing
 
 
 async def record_one(cfg: CollectorConfig, username: str, group: str, minutes: int, pilot: bool) -> None:

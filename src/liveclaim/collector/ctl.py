@@ -37,6 +37,7 @@ from liveclaim.collector.recorder import RECORDING_FILE
 from liveclaim.collector.recovery import recover_interrupted
 from liveclaim.collector.screening import SCREENING_FILE, screen_pending
 
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SELECTED = Path("private/channels/selected.csv")
 CANDIDATES = Path("private/channels/candidates.csv")
 OBSERVATIONS = Path("private/channels/observations.jsonl")
@@ -316,6 +317,7 @@ def main() -> None:
     k = sub.add_parser("kill-after", help=argparse.SUPPRESS)
     k.add_argument("minutes", type=float)
     args = ap.parse_args()
+    os.chdir(PROJECT_ROOT)  # paths (.env, data/, private/) are relative to the project root
     cfg = CollectorConfig.from_env()
     if args.cmd == "start":
         cmd_start(cfg, args.until, args.pilot)

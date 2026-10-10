@@ -43,6 +43,9 @@ class VadSettings:
     min_speech_s: float = 0.25
     max_speech_s: float = 15.0  # hard limit, enforced by split_long_segments
     min_split_s: float = 6.0  # never cut a long segment into pieces shorter than this
+    min_utterance_s: float = 1.0  # shorter segments are merged into a neighbour when the pause is short
+    merge_gap_s: float = 0.5
+    drop_below_s: float = 0.5  # fillers and clicks that could not be merged are dropped
 
 
 def ffmpeg_command(src: Path, out: Path, part: int, threads: int) -> list[str]:
@@ -84,6 +87,23 @@ def split_long_segments(segments: list[tuple[int, int]], energy: np.ndarray, set
     return out
 
 
+def merge_short_segments(segments: list[tuple[int, int]], settings: VadSettings) -> list[tuple[int, int]]:
+    """Fold segments under min_utterance_s into the previous one across short pauses (keeping the
+    15 s cap), then drop what is still shorter than drop_below_s."""
+    min_ms, gap_ms = settings.min_utterance_s * 1000, settings.merge_gap_s * 1000
+    max_ms, drop_ms = settings.max_speech_s * 1000, settings.drop_below_s * 1000
+    out: list[list[int]] = []
+    for start, end in segments:
+        if out:
+            last = out[-1]
+            short = (end - start) < min_ms or (last[1] - last[0]) < min_ms
+            if short and start - last[1] <= gap_ms and end - last[0] <= max_ms:
+                last[1] = end
+                continue
+        out.append([start, end])
+    return [(a, b) for a, b in out if b - a >= drop_ms]
+
+
 def detect_speech(flac: Path, settings: VadSettings, num_threads: int = 1) -> list[tuple[int, int]]:
     """Return (start_ms, end_ms) speech segments within one audio file, none longer than max_speech_s."""
     cfg = sherpa_onnx.VadModelConfig()
@@ -112,32 +132,52 @@ def detect_speech(flac: Path, settings: VadSettings, num_threads: int = 1) -> li
             drain()
     vad.flush()
     drain()
-    return split_long_segments(segments, frame_energy(samples), settings)
+    return merge_short_segments(split_long_segments(segments, frame_energy(samples), settings), settings)
 
 
 DEFAULT_VAD = VadSettings()
+
+
+def write_utterances(session_dir: Path, manifest: dict[str, Any], vad: VadSettings) -> list[dict[str, Any]]:
+    """Run VAD over each part's 16 kHz audio and write utterances.jsonl (session-relative times)."""
+    utterances = []
+    for i, part in enumerate(manifest["video_parts"]):
+        offset_ms = part["started_ms"] - manifest["started_ms"]
+        for start, end in detect_speech(session_dir / f"audio16k_{i:02d}.flac", vad):
+            utterances.append({"part": i, "start_ms": start, "end_ms": end,
+                               "session_ms": offset_ms + start, "duration_ms": end - start})
+    for k, u in enumerate(utterances):
+        u["utterance_id"] = f"{manifest['session_id']}_u{k:05d}"
+    with (session_dir / "utterances.jsonl").open("w", encoding="utf-8") as f:
+        f.writelines(json.dumps(u) + "\n" for u in utterances)
+    return utterances
+
+
+def redo_vad(session_dir: Path, vad: VadSettings = DEFAULT_VAD) -> dict[str, Any]:
+    """Recompute utterances of an already processed session (no video decoding)."""
+    manifest = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
+    result = json.loads((session_dir / PROCESSED_FILE).read_text(encoding="utf-8"))
+    utterances = write_utterances(session_dir, manifest, vad)
+    result.update(utterances=len(utterances),
+                  speech_minutes=round(sum(u["duration_ms"] for u in utterances) / 60000, 1))
+    result["settings"]["vad"] = vad.__dict__
+    (session_dir / PROCESSED_FILE).write_text(json.dumps(result, indent=1), encoding="utf-8")
+    return result
 
 
 def process_session(session_dir: Path, threads: int = 4, vad: VadSettings = DEFAULT_VAD) -> dict[str, Any]:
     manifest = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
     (session_dir / "keyframes").mkdir(exist_ok=True)
     t0 = time.monotonic()
-    utterances, keyframes, parts = [], [], []
+    keyframes, parts = [], []
     for i, part in enumerate(manifest["video_parts"]):
         src = session_dir / part["file"]
         offset_ms = part["started_ms"] - manifest["started_ms"]
         subprocess.run(ffmpeg_command(src, session_dir, i, threads), check=True)
         for k, jpg in enumerate(sorted((session_dir / "keyframes").glob(f"{i:02d}_*.jpg"))):
             keyframes.append({"file": f"keyframes/{jpg.name}", "session_ms": offset_ms + k * KEYFRAME_INTERVAL_S * 1000})
-        for start, end in detect_speech(session_dir / f"audio16k_{i:02d}.flac", vad):
-            utterances.append({"part": i, "start_ms": start, "end_ms": end,
-                               "session_ms": offset_ms + start, "duration_ms": end - start})
         parts.append({"part": i, "offset_ms": offset_ms})
-
-    for k, u in enumerate(utterances):
-        u["utterance_id"] = f"{manifest['session_id']}_u{k:05d}"
-    with (session_dir / "utterances.jsonl").open("w", encoding="utf-8") as f:
-        f.writelines(json.dumps(u) + "\n" for u in utterances)
+    utterances = write_utterances(session_dir, manifest, vad)
     with (session_dir / "keyframes.jsonl").open("w", encoding="utf-8") as f:
         f.writelines(json.dumps(k) + "\n" for k in keyframes)
 
@@ -163,10 +203,16 @@ def main() -> None:
     ap.add_argument("root", type=Path, help="staging dir with session folders, or one session folder")
     ap.add_argument("--threads", type=int, default=4, help="ffmpeg threads (leave CPU for live recording)")
     ap.add_argument("--force", action="store_true", help="reprocess sessions that were already processed")
+    ap.add_argument("--vad-only", action="store_true", help="only recompute utterances of processed sessions")
     args = ap.parse_args()
     sessions = [args.root] if (args.root / "manifest.json").exists() else sorted(
         m.parent for m in args.root.glob("*/manifest.json"))
     for s in sessions:
+        if args.vad_only:
+            if (s / PROCESSED_FILE).exists():
+                r = redo_vad(s)
+                print(f"{r['session_id']}: {r['utterances']} utterances, {r['speech_minutes']} min speech")
+            continue
         if (s / PROCESSED_FILE).exists() and not args.force:
             continue
         r = process_session(s, threads=args.threads)
