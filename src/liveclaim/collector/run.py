@@ -193,8 +193,8 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         busy = active_codes(cfg.staging_dir) | set(running)  # includes other watchers' sessions
         try:
             for c in candidates:
-                if stopping.is_set() or len(busy) >= limits.max_parallel:
-                    tally["not checked (slots full)"] += 1
+                if stopping.is_set() or draining.is_set() or len(busy) >= limits.max_parallel:
+                    tally["not checked (slots full or draining)"] += 1
                     continue
                 code = codes[c.username]
                 if code in busy:
@@ -245,10 +245,11 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         elif tally["lookup failed"] == 0 and pace > 1.0:
             pace = max(pace / 2, 1.0)
         # Sleep until the next poll, but wake early when a session ends so its slot is refilled.
-        stop_waiter = asyncio.ensure_future(stopping.wait())
-        await asyncio.wait([stop_waiter, *(t for _, t in running.values())], timeout=poll_s,
+        stop_waiters = [asyncio.ensure_future(e.wait()) for e in (stopping, draining)]
+        await asyncio.wait([*stop_waiters, *(t for _, t in running.values())], timeout=poll_s,
                            return_when=asyncio.FIRST_COMPLETED)
-        stop_waiter.cancel()
+        for w in stop_waiters:
+            w.cancel()
 
     log.info("stopping %d recorder(s)...", len(running))
     for rec, _ in running.values():
