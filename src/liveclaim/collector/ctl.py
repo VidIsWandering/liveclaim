@@ -241,10 +241,11 @@ def cmd_status(cfg: CollectorConfig) -> None:
 
     log_path = cfg.staging_dir / "collector.log"
     if log_path.exists():
+        since = datetime.fromtimestamp(time.time() - 6 * 3600).strftime("%Y-%m-%d %H:%M:%S")
         lines = [ln for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-4000:]
-                 if (" WARNING " in ln or " ERROR " in ln) and "httpx" not in ln]
+                 if (" WARNING " in ln or " ERROR " in ln) and "httpx" not in ln and ln[:19] >= since]
         if lines:
-            print("\nrecent warnings/errors:")
+            print("\nwarnings/errors in the last 6 h:")
             for ln in lines[-5:]:
                 print(f"  {ln[:160]}")
 
