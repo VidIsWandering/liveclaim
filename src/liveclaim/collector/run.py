@@ -31,7 +31,7 @@ from TikTokLive.client.web.web_settings import WebDefaults
 from liveclaim.collector.anonymize import Anonymizer
 from liveclaim.collector.channels import load_candidates
 from liveclaim.collector.config import CollectorConfig
-from liveclaim.collector.postprocess import PROCESSED_FILE
+from liveclaim.collector.postprocess import BUSY_EXIT_CODE, PROCESSED_FILE, is_locked
 from liveclaim.collector.products import ProductCatalog
 from liveclaim.collector.recorder import SessionRecorder
 from liveclaim.collector.registry import ChannelRegistry
@@ -51,7 +51,9 @@ async def postprocess_in_background(session_dir: Path) -> None:
             "--threads", "2", stdout=out, stderr=out,
         )
         code = await proc.wait()
-    if code != 0:
+    if code == BUSY_EXIT_CODE:
+        log.info("post-processing %s is already running elsewhere; skipped", session_dir.name)
+    elif code != 0:
         (session_dir / POSTPROCESS_FAILED).write_text(f"exit {code}\n", encoding="utf-8")
         log.error("post-processing %s failed (exit %s), see postprocess.log", session_dir.name, code)
     else:
@@ -75,7 +77,7 @@ def active_codes(staging_dir: Path, stale_after_s: int = 600) -> set[str]:
 def next_unprocessed(staging_dir: Path) -> Path | None:
     for manifest in sorted(staging_dir.glob("*/manifest.json")):
         d = manifest.parent
-        if not (d / PROCESSED_FILE).exists() and not (d / POSTPROCESS_FAILED).exists():
+        if not (d / PROCESSED_FILE).exists() and not (d / POSTPROCESS_FAILED).exists() and not is_locked(d):
             return d
     return None
 

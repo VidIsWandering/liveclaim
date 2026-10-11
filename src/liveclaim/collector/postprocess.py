@@ -19,9 +19,13 @@ the events use too (``recv_ms - started_ms``).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import subprocess
+import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +35,34 @@ import sherpa_onnx
 import soundfile as sf
 
 PROCESSED_FILE = "processed.json"
+LOCK_FILE = ".postprocess.lock"
+BUSY_EXIT_CODE = 75  # EX_TEMPFAIL: another process is post-processing this session
+
+
+class SessionBusy(RuntimeError):
+    """Another process holds the session's post-processing lock."""
+
+
+@contextlib.contextmanager
+def session_lock(session_dir: Path) -> Iterator[None]:
+    """Exclusive, non-blocking lock per session; released automatically if the process dies."""
+    with (session_dir / LOCK_FILE).open("a") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise SessionBusy(session_dir.name) from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def is_locked(session_dir: Path) -> bool:
+    try:
+        with session_lock(session_dir):
+            return False
+    except SessionBusy:
+        return True
 KEYFRAME_INTERVAL_S = 5
 SAMPLE_RATE = 16000
 VAD_MODEL = Path("models/vad/silero_vad.onnx")
@@ -155,6 +187,11 @@ def write_utterances(session_dir: Path, manifest: dict[str, Any], vad: VadSettin
 
 def redo_vad(session_dir: Path, vad: VadSettings = DEFAULT_VAD) -> dict[str, Any]:
     """Recompute utterances of an already processed session (no video decoding)."""
+    with session_lock(session_dir):
+        return _redo_vad(session_dir, vad)
+
+
+def _redo_vad(session_dir: Path, vad: VadSettings) -> dict[str, Any]:
     manifest = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
     result = json.loads((session_dir / PROCESSED_FILE).read_text(encoding="utf-8"))
     utterances = write_utterances(session_dir, manifest, vad)
@@ -166,6 +203,12 @@ def redo_vad(session_dir: Path, vad: VadSettings = DEFAULT_VAD) -> dict[str, Any
 
 
 def process_session(session_dir: Path, threads: int = 4, vad: VadSettings = DEFAULT_VAD) -> dict[str, Any]:
+    """Post-process one session; raises SessionBusy if another process is already on it."""
+    with session_lock(session_dir):
+        return _process_session(session_dir, threads, vad)
+
+
+def _process_session(session_dir: Path, threads: int, vad: VadSettings) -> dict[str, Any]:
     manifest = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
     (session_dir / "keyframes").mkdir(exist_ok=True)
     t0 = time.monotonic()
@@ -215,7 +258,13 @@ def main() -> None:
             continue
         if (s / PROCESSED_FILE).exists() and not args.force:
             continue
-        r = process_session(s, threads=args.threads)
+        try:
+            r = process_session(s, threads=args.threads)
+        except SessionBusy:
+            print(f"{s.name}: another process is post-processing it; skipped")
+            if len(sessions) == 1:
+                sys.exit(BUSY_EXIT_CODE)
+            continue
         print(f"{r['session_id']}: {r['utterances']} utterances, {r['speech_minutes']} min speech, "
               f"{r['keyframes']} keyframes, {r['processing_s']}s, sizes {r['sizes_mb']} kf {r['keyframes_mb']}MB")
 

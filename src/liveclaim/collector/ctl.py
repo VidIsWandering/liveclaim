@@ -39,7 +39,7 @@ from liveclaim.collector.archive import (
 from liveclaim.collector.audit import audit_session
 from liveclaim.collector.channels import load_candidates
 from liveclaim.collector.config import CollectorConfig
-from liveclaim.collector.postprocess import PROCESSED_FILE, process_session
+from liveclaim.collector.postprocess import PROCESSED_FILE, SessionBusy, process_session
 from liveclaim.collector.products import ProductCatalog
 from liveclaim.collector.recorder import RECORDING_FILE
 from liveclaim.collector.recovery import recover_interrupted
@@ -371,7 +371,10 @@ async def cmd_wrapup(cfg: CollectorConfig, delete_raw: bool) -> None:
     for d in finished:
         if not (d / PROCESSED_FILE).exists():
             print(f"post-processing {d.name} ...", flush=True)
-            await asyncio.to_thread(process_session, d, 4)
+            try:
+                await asyncio.to_thread(process_session, d, 4)
+            except SessionBusy:
+                print(f"  {d.name} is being post-processed by the watcher; left for later")
     await screen_pending([cfg.staging_dir, cfg.archive_dir], ProductCatalog(cfg.catalog_path))
     archived, failed = 0, []
     for d in finished:

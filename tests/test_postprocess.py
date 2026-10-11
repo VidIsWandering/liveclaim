@@ -40,3 +40,16 @@ def test_merge_respects_the_15_second_cap():
     out = merge_short_segments([(0, 14_800), (14_900, 15_400)], VadSettings())
     assert out == [(0, 14_800), (14_900, 15_400)] or out == [(0, 14_800)]
     assert all(b - a <= 15_000 for a, b in out)
+
+
+def test_session_lock_is_exclusive(tmp_path):
+    import pytest
+
+    from liveclaim.collector.postprocess import SessionBusy, is_locked, session_lock
+
+    assert not is_locked(tmp_path)
+    with session_lock(tmp_path):
+        assert is_locked(tmp_path)
+        with pytest.raises(SessionBusy), session_lock(tmp_path):
+            pass
+    assert not is_locked(tmp_path)
