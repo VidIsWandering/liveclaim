@@ -166,33 +166,48 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         random.shuffle(candidates)
         candidates.sort(key=lambda c: recorded[c.group])  # least-recorded group first; stable sort keeps shuffle
         web = TikTokWebClient()
+        tally: Counter = Counter()
         try:
             for c in candidates:
                 if stopping.is_set() or len(running) >= limits.max_parallel:
-                    break
+                    tally["not checked (slots full)"] += 1
+                    continue
                 code = codes[c.username]
-                if (code in running or retry_after.get(code, 0) > time.monotonic()
+                if code in running:
+                    tally["recording"] += 1
+                    continue
+                if (retry_after.get(code, 0) > time.monotonic()
                         or total[code] >= limits.per_channel_total or today[code] >= limits.per_channel_daily):
+                    tally["quota/retry"] += 1
                     continue
                 if is_off_domain(shares.get(code, [])):
+                    tally["off-domain"] += 1
                     if code not in off_domain_logged:
                         log.info("skipping %s: in-domain product share %s", code, [f"{s:.0%}" for s in shares[code]])
                         off_domain_logged.add(code)
                     continue
                 status = await fetch_room_status(web, c.username)
-                await asyncio.sleep(1.0 + random.random())
-                if not status.live or not status.variants:
+                await asyncio.sleep(0.6 + 0.6 * random.random())
+                if not status.live:
+                    tally["offline" if status.exists else "lookup failed"] += 1
                     continue
+                if not status.variants:
+                    tally["live, no stream data"] += 1
+                    log.info("%s is live but the API returned no stream data", code)
+                    continue
+                tally["started"] += 1
                 rec = SessionRecorder(username=c.username, channel_code=code, group=c.group,
                                       staging_dir=cfg.staging_dir, anon=anon, max_seconds=minutes * 60, pilot=pilot)
                 running[code] = (rec, asyncio.create_task(rec.run(status), name=code))
                 log.info("started %s (%s) — %d/%d recording", code, c.group, len(running), limits.max_parallel)
         finally:
             await web.close()
-        try:
-            await asyncio.wait_for(stopping.wait(), timeout=poll_s)
-        except TimeoutError:
-            pass
+        log.info("poll: %s; %d/%d recording", dict(tally), len(running), limits.max_parallel)
+        # Sleep until the next poll, but wake early when a session ends so its slot is refilled.
+        stop_waiter = asyncio.ensure_future(stopping.wait())
+        await asyncio.wait([stop_waiter, *(t for _, t in running.values())], timeout=poll_s,
+                           return_when=asyncio.FIRST_COMPLETED)
+        stop_waiter.cancel()
 
     log.info("stopping %d recorder(s)...", len(running))
     for rec, _ in running.values():

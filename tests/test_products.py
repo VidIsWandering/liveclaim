@@ -59,3 +59,10 @@ def test_off_domain_verdicts():
     assert not is_off_domain([0.6])  # one borderline session: wait for more data
     assert is_off_domain([0.6, 0.65])
     assert not is_off_domain([0.9, 0.6])
+
+
+def test_security_check_page_is_marked_blocked():
+    from liveclaim.collector.products import BLOCKED
+
+    p = parse_product_page("9", "<html><head><title>Security Check</title></head></html>")
+    assert p.error == BLOCKED and p.domain_class == "unknown"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections import defaultdict
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from liveclaim.collector.report import domain_share, summarize
 
 SCREENING_FILE = "screening.json"
 MIN_KNOWN_PRODUCTS = 3  # fewer classified products than this says nothing about a channel
+RESCREEN_AFTER_S = 1800  # sessions with unclassified products are scored again once lookups were retried
+MAX_SCREENINGS = 3
 FIRST_SESSION_MIN_SHARE = 0.5
 MIN_SHARE = 0.7
 
@@ -29,8 +32,13 @@ async def screen_pending(roots: list[Path], catalog: ProductCatalog) -> int:
     for root in roots:
         for manifest in sorted(root.glob("*/manifest.json")):
             session_dir = manifest.parent
+            previous = None
             if (session_dir / SCREENING_FILE).exists():
-                continue
+                previous = json.loads((session_dir / SCREENING_FILE).read_text(encoding="utf-8"))
+                unknown = previous.get("classes", {}).get("unknown", 0)
+                age = time.time() - (session_dir / SCREENING_FILE).stat().st_mtime
+                if not unknown or age < RESCREEN_AFTER_S or previous.get("screenings", 1) >= MAX_SCREENINGS:
+                    continue
             summary = summarize(session_dir)
             if summary is None:
                 continue
@@ -45,6 +53,7 @@ async def screen_pending(roots: list[Path], catalog: ProductCatalog) -> int:
                 "known_products": known,
                 "in_domain_share": share,
                 "classes": dict(classes),
+                "screenings": (previous or {}).get("screenings", 0) + 1,
             }
             (session_dir / SCREENING_FILE).write_text(json.dumps(result, indent=1), encoding="utf-8")
             log.info("screened %s: %s in-domain over %d products %s", summary.session_id,

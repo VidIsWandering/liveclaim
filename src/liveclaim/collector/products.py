@@ -39,6 +39,10 @@ IN_DOMAIN = {"skincare", "bodycare"}
 # How a live-shopping event mentions a product.
 POP, HOT, BAG = "pop", "hot", "bag"
 
+BLOCKED = "blocked"  # TikTok served its "Security Check" page: rate limited, try again later
+RETRY_AFTER_S = 1800
+MAX_ATTEMPTS = 3
+
 
 @dataclass
 class Product:
@@ -51,6 +55,7 @@ class Product:
     sold_count: int | None = None
     fetched_at: int = 0
     error: str | None = None
+    attempts: int = 1
 
     @property
     def domain_class(self) -> str:
@@ -97,6 +102,9 @@ _FIELDS = {
 
 def parse_product_page(product_id: str, html: str) -> Product:
     p = Product(product_id=product_id, fetched_at=int(time.time()))
+    if "<title>Security Check</title>" in html:
+        p.error = BLOCKED
+        return p
     for key, pattern in _FIELDS.items():
         m = pattern.search(html)
         if m:
@@ -117,7 +125,7 @@ def parse_product_page(product_id: str, html: str) -> Product:
 class ProductCatalog:
     """Product details keyed by id, cached on disk; fetches politely (one page at a time)."""
 
-    def __init__(self, cache_path: Path, delay_s: float = 1.0):
+    def __init__(self, cache_path: Path, delay_s: float = 2.0):
         self.cache_path = cache_path
         self.delay_s = delay_s
         self._products: dict[str, Product] = {}
@@ -129,8 +137,17 @@ class ProductCatalog:
     def get(self, product_id: str) -> Product | None:
         return self._products.get(product_id)
 
+    def _needs_fetch(self, pid: str) -> bool:
+        p = self._products.get(pid)
+        if p is None:
+            return True
+        return (p.error is not None and p.attempts < MAX_ATTEMPTS
+                and time.time() - p.fetched_at > RETRY_AFTER_S)
+
     async def ensure(self, product_ids: Iterable[str]) -> None:
-        missing = [pid for pid in dict.fromkeys(product_ids) if pid not in self._products]
+        """Fetch unknown products (and retry failed ones). Stops at the first "Security Check"
+        page so a rate-limited client does not keep hammering TikTok."""
+        missing = [pid for pid in dict.fromkeys(product_ids) if self._needs_fetch(pid)]
         if not missing:
             return
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,11 +155,16 @@ class ProductCatalog:
         async with httpx.AsyncClient(headers=headers, follow_redirects=True, timeout=20) as client:
             with self.cache_path.open("a", encoding="utf-8") as cache:
                 for pid in missing:
+                    previous = self._products.get(pid)
                     try:
                         resp = await client.get(PDP_URL.format(id=pid))
                         product = parse_product_page(pid, resp.text)
                     except httpx.HTTPError as exc:
                         product = Product(product_id=pid, fetched_at=int(time.time()), error=type(exc).__name__)
+                    if previous is not None and product.error:
+                        product.attempts = previous.attempts + 1
                     self._products[pid] = product
                     cache.write(json.dumps(asdict(product), ensure_ascii=False) + "\n")
+                    if product.error == BLOCKED:
+                        break
                     await asyncio.sleep(self.delay_s)

@@ -371,7 +371,7 @@ async def cmd_wrapup(cfg: CollectorConfig, delete_raw: bool) -> None:
         if not (d / PROCESSED_FILE).exists():
             print(f"post-processing {d.name} ...", flush=True)
             await asyncio.to_thread(process_session, d, 4)
-    await screen_pending([cfg.staging_dir], ProductCatalog(cfg.catalog_path))
+    await screen_pending([cfg.staging_dir, cfg.archive_dir], ProductCatalog(cfg.catalog_path))
     archived, failed = 0, []
     for d in finished:
         if (d / ARCHIVED_FILE).exists() and not delete_raw:
