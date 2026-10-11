@@ -40,6 +40,7 @@ from liveclaim.collector.tiktok import fetch_room_status
 
 log = logging.getLogger("collector")
 UNRECORDABLE_RETRY_S = 1800
+LOOKUP_DELAY_S = 1.5
 POSTPROCESS_FAILED = "postprocess.failed"
 
 
@@ -139,6 +140,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
     running: dict[str, tuple[SessionRecorder, asyncio.Task]] = {}
     retry_after: dict[str, float] = {}  # code -> monotonic time; channels found unrecordable
     postprocessing: asyncio.Task | None = None
+    pace = 1.0  # multiplier on the delay between status lookups; doubles while TikTok degrades replies
     stopping = asyncio.Event()
     draining = asyncio.Event()  # SIGUSR1: start nothing new, exit once running sessions finish
     loop = asyncio.get_running_loop()
@@ -204,9 +206,12 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                         off_domain_logged.add(code)
                     continue
                 status = await fetch_room_status(web, c.username)
-                await asyncio.sleep(0.6 + 0.6 * random.random())
+                # ~1 lookup/s for an hour made TikTok degrade replies (11/10); keep 1.5-2.5 s between lookups.
+                await asyncio.sleep(pace * (LOOKUP_DELAY_S + random.random()))
                 if not status.live:
                     tally["offline" if status.exists else "lookup failed"] += 1
+                    if not status.exists and tally["lookup failed"] == 1:
+                        log.info("lookup failed for %s: %s", code, status.error or "reply without user data")
                     continue
                 if not status.variants:  # login wall on this session (it varies per live), or degraded reply
                     tally["live, no stream data"] += 1
@@ -222,6 +227,11 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         finally:
             await web.close()
         log.info("poll: %s; %d/%d recording", dict(tally), len(busy), limits.max_parallel)
+        if tally["lookup failed"] >= 3:
+            pace = min(pace * 2, 4.0)
+            log.warning("TikTok degraded %d lookups; slowing lookups to x%.0f", tally["lookup failed"], pace)
+        elif tally["lookup failed"] == 0 and pace > 1.0:
+            pace = max(pace / 2, 1.0)
         # Sleep until the next poll, but wake early when a session ends so its slot is refilled.
         stop_waiter = asyncio.ensure_future(stopping.wait())
         await asyncio.wait([stop_waiter, *(t for _, t in running.values())], timeout=poll_s,
