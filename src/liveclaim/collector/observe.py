@@ -68,8 +68,10 @@ async def main() -> None:
     ap.add_argument("--interval", type=int, default=0, help="seconds between polls; 0 = poll once")
     ap.add_argument("--delay", type=float, default=1.5, help="seconds between requests")
     ap.add_argument("--until", help="HH:MM local time to stop polling")
+    ap.add_argument("--start-delay", type=int, default=0, help="seconds to wait before the first poll")
     args = ap.parse_args()
     until = next_clock_time(args.until) if args.until else None
+    await asyncio.sleep(args.start_delay)  # do not add a burst of lookups on top of a starting watcher
 
     while True:
         candidates = load_candidates(args.candidates)  # re-read so new candidates are picked up
