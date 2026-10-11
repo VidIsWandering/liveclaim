@@ -52,7 +52,8 @@ async def screen_pending(roots: list[Path], catalog: ProductCatalog) -> int:
             summary = summarize(session_dir)
             if summary is None:
                 continue
-            await catalog.ensure(summary.products)
+            # Products shown longest decide the score: look them up first.
+            await catalog.ensure([pid for pid, _ in summary.pop_ms.most_common()] + list(summary.products))
             count_share, classes = domain_share(summary.products, catalog)
             known = sum(n for c, n in classes.items() if c != "unknown")
             time_share, minutes, known_min, total_min = popped_time_share(summary.pop_ms, catalog)

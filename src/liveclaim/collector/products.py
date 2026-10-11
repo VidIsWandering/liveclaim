@@ -45,6 +45,7 @@ POP, HOT, BAG = "pop", "hot", "bag"
 BLOCKED = "blocked"  # TikTok served its "Security Check" page: rate limited, try again later
 RETRY_AFTER_S = 1800
 MAX_ATTEMPTS = 3
+BLOCK_COOLDOWN_S = 600  # after a "Security Check", no process fetches product pages for this long
 
 
 @dataclass
@@ -130,7 +131,7 @@ def parse_product_page(product_id: str, html: str) -> Product:
 class ProductCatalog:
     """Product details keyed by id, cached on disk; fetches politely (one page at a time)."""
 
-    def __init__(self, cache_path: Path, delay_s: float = 2.0):
+    def __init__(self, cache_path: Path, delay_s: float = 3.0):
         self.cache_path = cache_path
         self.delay_s = delay_s
         self._products: dict[str, Product] = {}
@@ -156,11 +157,22 @@ class ProductCatalog:
         return (p.error is not None and p.attempts < MAX_ATTEMPTS
                 and time.time() - p.fetched_at > RETRY_AFTER_S)
 
+    @property
+    def _cooldown_file(self) -> Path:
+        return self.cache_path.with_name(".product_pages_blocked_until")
+
+    def _in_cooldown(self) -> bool:
+        try:
+            return time.time() < float(self._cooldown_file.read_text())
+        except (OSError, ValueError):
+            return False
+
     async def ensure(self, product_ids: Iterable[str]) -> None:
-        """Fetch unknown products (and retry failed ones). Stops at the first "Security Check"
-        page so a rate-limited client does not keep hammering TikTok."""
+        """Fetch unknown products (and retry failed ones), in the given order (put the products that
+        matter most first). A "Security Check" page stops the batch and starts a cooldown shared by
+        every process using this cache, so a rate-limited IP does not keep hammering TikTok."""
         missing = [pid for pid in dict.fromkeys(product_ids) if self._needs_fetch(pid)]
-        if not missing:
+        if not missing or self._in_cooldown():
             return
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
         headers = {"User-Agent": USER_AGENT, "Accept-Language": "vi-VN,vi;q=0.9"}
@@ -178,5 +190,6 @@ class ProductCatalog:
                     self._remember(product)
                     cache.write(json.dumps(asdict(product), ensure_ascii=False) + "\n")
                     if product.error == BLOCKED:
+                        self._cooldown_file.write_text(str(time.time() + BLOCK_COOLDOWN_S))
                         break
                     await asyncio.sleep(self.delay_s)

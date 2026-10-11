@@ -399,9 +399,12 @@ async def cmd_wrapup(cfg: CollectorConfig, delete_raw: bool) -> None:
             except SessionBusy:
                 print(f"  {d.name} is being post-processed by the watcher; left for later")
     await screen_pending([cfg.staging_dir, cfg.archive_dir], ProductCatalog(cfg.catalog_path))
-    archived, failed = 0, []
+    archived, failed, later = 0, [], []
     for d in finished:
         if (d / ARCHIVED_FILE).exists() and not delete_raw:
+            continue
+        if not (d / PROCESSED_FILE).exists():
+            later.append(d.name)  # being post-processed (by the watcher) or failed earlier
             continue
         problems = verify_processed(d)
         if problems and repair_killed_parts(d):
@@ -419,7 +422,9 @@ async def cmd_wrapup(cfg: CollectorConfig, delete_raw: bool) -> None:
             print(f"  quality flag: {flag}")
     for name, problems in failed:
         print(f"NOT archived {name}: {'; '.join(problems)}")
-    print(f"\n{archived} session(s) archived, {len(failed)} need attention\n")
+    for name in later:
+        print(f"left for later (not post-processed yet): {name}")
+    print(f"\n{archived} session(s) archived, {len(failed)} need attention, {len(later)} left for later\n")
     cmd_status(cfg)
 
 
