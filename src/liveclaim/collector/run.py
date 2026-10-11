@@ -41,6 +41,7 @@ from liveclaim.collector.tiktok import fetch_room_status
 log = logging.getLogger("collector")
 UNRECORDABLE_RETRY_S = 1800
 LOOKUP_DELAY_S = 1.5
+OFFLINE_BACKOFF_MAX_POLLS = 4  # a channel offline for a while is looked up about every 15 min
 POSTPROCESS_FAILED = "postprocess.failed"
 
 
@@ -141,6 +142,9 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
     retry_after: dict[str, float] = {}  # code -> monotonic time; channels found unrecordable
     postprocessing: asyncio.Task | None = None
     pace = 1.0  # multiplier on the delay between status lookups; doubles while TikTok degrades replies
+    offline_streak: Counter = Counter()  # code -> consecutive offline lookups
+    next_check: dict[str, int] = {}  # code -> poll number before which an offline channel is not looked up
+    poll_no = 0
     stopping = asyncio.Event()
     draining = asyncio.Event()  # SIGUSR1: start nothing new, exit once running sessions finish
     loop = asyncio.get_running_loop()
@@ -184,6 +188,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         random.shuffle(candidates)
         candidates.sort(key=lambda c: recorded[c.group])  # least-recorded group first; stable sort keeps shuffle
         web = TikTokWebClient()
+        poll_no += 1
         tally: Counter = Counter()
         busy = active_codes(cfg.staging_dir) | set(running)  # includes other watchers' sessions
         try:
@@ -205,14 +210,21 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                         log.info("skipping %s: in-domain product share %s", code, [f"{s:.0%}" for s in shares[code]])
                         off_domain_logged.add(code)
                     continue
+                if next_check.get(code, 0) > poll_no:
+                    tally["backed off (offline)"] += 1
+                    continue
                 status = await fetch_room_status(web, c.username)
                 # ~1 lookup/s for an hour made TikTok degrade replies (11/10); keep 1.5-2.5 s between lookups.
                 await asyncio.sleep(pace * (LOOKUP_DELAY_S + random.random()))
                 if not status.live:
                     tally["offline" if status.exists else "lookup failed"] += 1
-                    if not status.exists and tally["lookup failed"] == 1:
+                    if status.exists:  # check long-offline channels less often: every 1, 2, 3, then 4 polls
+                        offline_streak[code] += 1
+                        next_check[code] = poll_no + min(offline_streak[code], OFFLINE_BACKOFF_MAX_POLLS)
+                    elif tally["lookup failed"] == 1:
                         log.info("lookup failed for %s: %s", code, status.error or "reply without user data")
                     continue
+                offline_streak[code] = 0
                 if not status.variants:  # login wall on this session (it varies per live), or degraded reply
                     tally["live, no stream data"] += 1
                     log.info("%s is live but the API returned no stream data; retry in 30 min", code)

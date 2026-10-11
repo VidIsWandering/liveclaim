@@ -268,8 +268,9 @@ def cmd_start(cfg: CollectorConfig, until: str, pilot: bool, max_parallel: int =
     watch_cmd = [py, "-m", "liveclaim.collector.run", "watch", str(SELECTED), "--until", until,
                  "--max-parallel", str(max_parallel)]
     watch_cmd += ["--pilot"] if pilot else []
+    # Hourly and slow: the observer only learns live schedules; TikTok degrades replies under load.
     observe_cmd = [py, "-m", "liveclaim.collector.observe", str(CANDIDATES), "--out", str(OBSERVATIONS),
-                   "--interval", "900", "--until", until]
+                   "--interval", "3600", "--delay", "3", "--until", until]
     for name, cmd in (("watch", watch_cmd), ("observe", observe_cmd)):
         if name == "observe" and find_processes("liveclaim.collector.observe"):
             print("observer already running; kept")
