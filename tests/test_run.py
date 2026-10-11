@@ -29,3 +29,20 @@ def test_active_codes_sees_unfinished_fresh_sessions(tmp_path):
     old = time.time() - 3600
     os.utime(stale / "events.jsonl", (old, old))
     assert active_codes(tmp_path) == {"CH05"}
+
+
+def test_same_day_repeats_only_for_under_recorded_groups_after_a_gap():
+    from collections import Counter
+
+    from liveclaim.collector.run import Limits, repeat_allowed
+
+    limits = Limits(max_parallel=4)
+    recorded = Counter({"official": 900, "koc": 180, "seller": 120})  # minutes; average 400
+    now = 10 * 3600 * 1000
+    four_h_ago, one_h_ago = now - 4 * 3600 * 1000, now - 3600 * 1000
+    assert repeat_allowed("seller", 1, 1, four_h_ago, recorded, limits, now)
+    assert not repeat_allowed("official", 1, 1, four_h_ago, recorded, limits, now)  # over-recorded group
+    assert not repeat_allowed("seller", 1, 1, one_h_ago, recorded, limits, now)  # too soon
+    assert not repeat_allowed("seller", 0, 0, None, recorded, limits, now)  # not a repeat: first pass
+    assert not repeat_allowed("seller", 2, 2, four_h_ago, recorded, limits, now)  # daily max reached
+    assert not repeat_allowed("seller", 1, 5, four_h_ago, recorded, limits, now)  # channel total reached

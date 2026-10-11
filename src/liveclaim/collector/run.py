@@ -29,7 +29,7 @@ from TikTokLive.client.web.web_client import TikTokWebClient
 from TikTokLive.client.web.web_settings import WebDefaults
 
 from liveclaim.collector.anonymize import Anonymizer
-from liveclaim.collector.channels import load_candidates
+from liveclaim.collector.channels import GROUPS, load_candidates
 from liveclaim.collector.config import CollectorConfig
 from liveclaim.collector.postprocess import BUSY_EXIT_CODE, PROCESSED_FILE, is_locked
 from liveclaim.collector.products import ProductCatalog
@@ -88,8 +88,26 @@ def next_unprocessed(staging_dir: Path) -> Path | None:
 class Limits:
     max_parallel: int = 3
     per_channel_total: int = 5
-    per_channel_daily: int = 1
+    per_channel_daily: int = 1  # sessions per day that every channel may get
     counted_min_seconds: int = 1200  # shorter sessions do not use up a channel's quota
+    per_channel_daily_max: int = 2  # with repeats: only to fill idle slots, for under-recorded groups
+    repeat_gap_s: int = 3 * 3600  # a repeat starts at least this long after the channel's last session
+
+
+def repeat_allowed(group: str, today_count: int, total_count: int, last_start_ms: int | None,
+                   recorded: Counter, limits: Limits, now_ms: int) -> bool:
+    """May a channel already recorded today get another session (agreed 2026-10-11)? Only up to
+    per_channel_daily_max, within the channel's total quota, some hours after its last session,
+    and only while its group has fewer recorded minutes than the average group. Repeats are
+    tried after every channel not yet recorded today, so they only fill otherwise idle slots."""
+    if not limits.per_channel_daily <= today_count < limits.per_channel_daily_max:
+        return False
+    if total_count >= limits.per_channel_total or last_start_ms is None:
+        return False
+    if now_ms - last_start_ms < limits.repeat_gap_s * 1000:
+        return False
+    average = sum(recorded[g] for g in GROUPS) / len(GROUPS)
+    return recorded[group] < average
 
 
 def next_clock_time(hhmm: str, now: datetime | None = None) -> datetime:
@@ -111,6 +129,20 @@ def group_minutes(roots: list[Path]) -> Counter:
                 continue
             minutes[m["group"]] += m.get("duration_s", 0) / 60
     return minutes
+
+
+def last_session_start(roots: list[Path], counted_min_seconds: int) -> dict[str, int]:
+    """Start time (epoch ms) of each channel's latest counted session."""
+    last: dict[str, int] = {}
+    for root in roots:
+        for manifest in root.glob("*/manifest.json"):
+            try:
+                m = json.loads(manifest.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if m.get("duration_s", 0) >= counted_min_seconds:
+                last[m["channel_code"]] = max(last.get(m["channel_code"], 0), m["started_ms"])
+    return last
 
 
 def session_history(roots: list[Path], counted_min_seconds: int) -> tuple[Counter, Counter]:
@@ -185,14 +217,21 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         shares = channel_shares(roots, limits.counted_min_seconds)
         total, today = session_history(roots, limits.counted_min_seconds)
         recorded = group_minutes(roots)
+        last_start = last_session_start(roots, limits.counted_min_seconds)
+        now_ms = int(time.time() * 1000)
         random.shuffle(candidates)
         candidates.sort(key=lambda c: recorded[c.group])  # least-recorded group first; stable sort keeps shuffle
+        firsts = [c for c in candidates if today[codes[c.username]] < limits.per_channel_daily]
+        repeats = [c for c in candidates
+                   if repeat_allowed(c.group, today[codes[c.username]], total[codes[c.username]],
+                                     last_start.get(codes[c.username]), recorded, limits, now_ms)]
         web = TikTokWebClient()
         poll_no += 1
         tally: Counter = Counter()
+        tally["done today"] = len(candidates) - len(firsts) - len(repeats)
         busy = active_codes(cfg.staging_dir) | set(running)  # includes other watchers' sessions
         try:
-            for c in candidates:
+            for c, is_repeat in [(c, False) for c in firsts] + [(c, True) for c in repeats]:
                 if stopping.is_set() or draining.is_set() or len(busy) >= limits.max_parallel:
                     tally["not checked (slots full or draining)"] += 1
                     continue
@@ -200,8 +239,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 if code in busy:
                     tally["recording"] += 1
                     continue
-                if (retry_after.get(code, 0) > time.monotonic()
-                        or total[code] >= limits.per_channel_total or today[code] >= limits.per_channel_daily):
+                if retry_after.get(code, 0) > time.monotonic() or total[code] >= limits.per_channel_total:
                     tally["quota/retry"] += 1
                     continue
                 if is_off_domain(shares.get(code, [])):
@@ -230,12 +268,13 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                     log.info("%s is live but the API returned no stream data; retry in 30 min", code)
                     retry_after[code] = time.monotonic() + UNRECORDABLE_RETRY_S
                     continue
-                tally["started"] += 1
+                tally["started (repeat)" if is_repeat else "started"] += 1
                 rec = SessionRecorder(username=c.username, channel_code=code, group=c.group,
                                       staging_dir=cfg.staging_dir, anon=anon, max_seconds=minutes * 60, pilot=pilot)
                 running[code] = (rec, asyncio.create_task(rec.run(status), name=code))
                 busy.add(code)
-                log.info("started %s (%s) — %d/%d recording", code, c.group, len(running), limits.max_parallel)
+                log.info("started %s (%s)%s — %d/%d recording", code, c.group,
+                         " as a same-day repeat" if is_repeat else "", len(busy), limits.max_parallel)
         finally:
             await web.close()
         log.info("poll: %s; %d/%d recording", dict(tally), len(busy), limits.max_parallel)
@@ -283,6 +322,9 @@ def main() -> None:
     w.add_argument("--max-parallel", type=int, default=Limits.max_parallel)
     w.add_argument("--per-channel-total", type=int, default=Limits.per_channel_total)
     w.add_argument("--per-channel-daily", type=int, default=Limits.per_channel_daily)
+    w.add_argument("--per-channel-daily-max", type=int, default=Limits.per_channel_daily_max,
+                   help="sessions per channel per day including same-day repeats (1 disables repeats)")
+    w.add_argument("--repeat-gap-hours", type=float, default=Limits.repeat_gap_s / 3600)
     w.add_argument("--poll", type=int, default=180, help="seconds between live checks")
     w.add_argument("--no-postprocess", action="store_true", help="do not post-process finished sessions")
     w.add_argument("--until", help="HH:MM local time: start nothing new afterwards, exit when sessions finish")
@@ -305,7 +347,9 @@ def main() -> None:
     if args.cmd == "record":
         asyncio.run(record_one(cfg, args.username.lstrip("@"), args.group, args.minutes, args.pilot))
     else:
-        limits = Limits(args.max_parallel, args.per_channel_total, args.per_channel_daily)
+        limits = Limits(args.max_parallel, args.per_channel_total, args.per_channel_daily,
+                        per_channel_daily_max=args.per_channel_daily_max,
+                        repeat_gap_s=int(args.repeat_gap_hours * 3600))
         until = next_clock_time(args.until) if args.until else None
         asyncio.run(watch(cfg, args.selected, limits, args.minutes, args.poll, args.pilot,
                           postprocess=not args.no_postprocess, until=until))

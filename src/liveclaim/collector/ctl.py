@@ -44,7 +44,13 @@ from liveclaim.collector.products import ProductCatalog
 from liveclaim.collector.recorder import RECORDING_FILE
 from liveclaim.collector.recovery import recover_interrupted
 from liveclaim.collector.registry import ChannelRegistry
-from liveclaim.collector.run import session_history
+from liveclaim.collector.run import (
+    Limits,
+    group_minutes,
+    last_session_start,
+    repeat_allowed,
+    session_history,
+)
 from liveclaim.collector.screening import SCREENING_FILE, screen_pending
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -161,9 +167,12 @@ def live_now_line(cfg: CollectorConfig) -> str:
         return "live now: no observations yet"
     selected = {c.username: c.group for c in load_candidates(SELECTED)}
     registry = ChannelRegistry(cfg.channels_dir / "channel_codes.csv")
-    _, today = session_history([cfg.staging_dir, cfg.archive_dir], COUNTED_MIN * 60)
+    roots = [cfg.staging_dir, cfg.archive_dir]
+    total, today = session_history(roots, COUNTED_MIN * 60)
+    recorded, last_start = group_minutes(roots), last_session_start(roots, COUNTED_MIN * 60)
+    limits, now_ms = Limits(), int(time.time() * 1000)
     recording = {d.name.split("_", 1)[0] for d in active_recordings(cfg)}
-    live, open_ = Counter(), Counter()
+    live, open_, repeat = Counter(), Counter(), Counter()
     for r in records:
         group = selected.get(r["username"])
         if group is None or not r.get("live") or not r.get("variants"):
@@ -172,8 +181,12 @@ def live_now_line(cfg: CollectorConfig) -> str:
         code = registry.code_for(r["username"], group)
         if code not in recording and today[code] == 0:
             open_[group] += 1
+        elif code not in recording and repeat_allowed(group, today[code], total[code], last_start.get(code),
+                                                      recorded, limits, now_ms):
+            repeat[group] += 1
     local = datetime.fromisoformat(when).astimezone().strftime("%H:%M")
-    groups = "  ".join(f"{g}: {live[g]} live / {open_[g]} not yet recorded" for g in ("koc", "official", "seller"))
+    groups = "  ".join(f"{g}: {live[g]} live / {open_[g]} new / {repeat[g]} repeatable"
+                       for g in ("koc", "official", "seller"))
     return f"live now (observer {local}): {sum(live.values())} selected channels live — {groups}"
 
 
