@@ -58,6 +58,20 @@ async def postprocess_in_background(session_dir: Path) -> None:
         log.info("post-processed %s", session_dir.name)
 
 
+def active_codes(staging_dir: Path, stale_after_s: int = 600) -> set[str]:
+    """Channels being recorded right now by any collector process: session folders without a
+    manifest that are still being written. Lets two watchers overlap (handover after a code
+    update) without recording a channel twice or exceeding the parallel limit."""
+    codes = set()
+    for d in staging_dir.glob("CH*_*"):
+        if not d.is_dir() or (d / "manifest.json").exists():
+            continue
+        newest = max((f.stat().st_mtime for f in d.iterdir() if f.is_file()), default=0)
+        if time.time() - newest < stale_after_s:
+            codes.add(d.name.split("_", 1)[0])
+    return codes
+
+
 def next_unprocessed(staging_dir: Path) -> Path | None:
     for manifest in sorted(staging_dir.glob("*/manifest.json")):
         d = manifest.parent
@@ -167,13 +181,14 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         candidates.sort(key=lambda c: recorded[c.group])  # least-recorded group first; stable sort keeps shuffle
         web = TikTokWebClient()
         tally: Counter = Counter()
+        busy = active_codes(cfg.staging_dir) | set(running)  # includes other watchers' sessions
         try:
             for c in candidates:
-                if stopping.is_set() or len(running) >= limits.max_parallel:
+                if stopping.is_set() or len(busy) >= limits.max_parallel:
                     tally["not checked (slots full)"] += 1
                     continue
                 code = codes[c.username]
-                if code in running:
+                if code in busy:
                     tally["recording"] += 1
                     continue
                 if (retry_after.get(code, 0) > time.monotonic()
@@ -199,10 +214,11 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 rec = SessionRecorder(username=c.username, channel_code=code, group=c.group,
                                       staging_dir=cfg.staging_dir, anon=anon, max_seconds=minutes * 60, pilot=pilot)
                 running[code] = (rec, asyncio.create_task(rec.run(status), name=code))
+                busy.add(code)
                 log.info("started %s (%s) — %d/%d recording", code, c.group, len(running), limits.max_parallel)
         finally:
             await web.close()
-        log.info("poll: %s; %d/%d recording", dict(tally), len(running), limits.max_parallel)
+        log.info("poll: %s; %d/%d recording", dict(tally), len(busy), limits.max_parallel)
         # Sleep until the next poll, but wake early when a session ends so its slot is refilled.
         stop_waiter = asyncio.ensure_future(stopping.wait())
         await asyncio.wait([stop_waiter, *(t for _, t in running.values())], timeout=poll_s,

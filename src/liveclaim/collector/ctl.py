@@ -250,9 +250,9 @@ def cmd_status(cfg: CollectorConfig) -> None:
                 print(f"  {ln[:160]}")
 
 
-def cmd_start(cfg: CollectorConfig, until: str, pilot: bool, max_parallel: int = 4) -> None:
-    if find_processes("liveclaim.collector.run", "watch"):
-        sys.exit("a watcher is already running; see `ctl status`")
+def cmd_start(cfg: CollectorConfig, until: str, pilot: bool, max_parallel: int = 4, handover: bool = False) -> None:
+    if find_processes("liveclaim.collector.run", "watch") and not handover:
+        sys.exit("a watcher is already running; see `ctl status` (use --handover after `ctl stop` to overlap)")
     for mount, free, level in disk_report():
         print(f"disk {mount}: {free:.0f} GB free [{level}]")
         if level == "LOW":
@@ -404,6 +404,8 @@ def main() -> None:
     s.add_argument("--until", default="01:00", help="HH:MM: no new sessions afterwards (default 01:00)")
     s.add_argument("--pilot", action="store_true")
     s.add_argument("--max-parallel", type=int, default=4, help="sessions recorded at once (default 4)")
+    s.add_argument("--handover", action="store_true",
+                   help="start while a draining watcher finishes its sessions (no gap, no duplicates)")
     sub.add_parser("status")
     st = sub.add_parser("stop")
     st.add_argument("--now", action="store_true", help="end running sessions now instead of letting them finish")
@@ -417,7 +419,7 @@ def main() -> None:
     os.chdir(PROJECT_ROOT)  # paths (.env, data/, private/) are relative to the project root
     cfg = CollectorConfig.from_env()
     if args.cmd == "start":
-        cmd_start(cfg, args.until, args.pilot, args.max_parallel)
+        cmd_start(cfg, args.until, args.pilot, args.max_parallel, args.handover)
     elif args.cmd == "status":
         cmd_status(cfg)
     elif args.cmd == "stop":
