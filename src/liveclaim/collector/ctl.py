@@ -4,6 +4,7 @@
     uv run python -m liveclaim.collector.ctl status
     uv run python -m liveclaim.collector.ctl stop [--now | --within MINUTES]
     uv run python -m liveclaim.collector.ctl wrapup [--keep-raw]
+    uv run python -m liveclaim.collector.ctl events      # event stream for Claude Code's Monitor
 
 start: pre-flight checks, then the watcher and the live-status observer, detached (closing the
 terminal or VS Code does not stop them). stop: no new sessions; running ones finish (default),
@@ -19,6 +20,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -41,6 +43,8 @@ from liveclaim.collector.postprocess import PROCESSED_FILE, process_session
 from liveclaim.collector.products import ProductCatalog
 from liveclaim.collector.recorder import RECORDING_FILE
 from liveclaim.collector.recovery import recover_interrupted
+from liveclaim.collector.registry import ChannelRegistry
+from liveclaim.collector.run import session_history
 from liveclaim.collector.screening import SCREENING_FILE, screen_pending
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -135,6 +139,44 @@ def is_stale(d: Path) -> bool:
     return remaining * 60 < -STALE_AFTER_S and time.time() - newest > STALE_AFTER_S
 
 
+def last_observation(path: Path = OBSERVATIONS, tail_bytes: int = 400_000) -> tuple[str | None, list[dict]]:
+    """Records of the most recent observer poll (read from the end of the file)."""
+    if not path.exists():
+        return None, []
+    with path.open("rb") as f:
+        f.seek(max(0, f.seek(0, 2) - tail_bytes))
+        lines = f.read().decode("utf-8", errors="replace").splitlines()[1:]
+    records = [json.loads(x) for x in lines if x.strip().startswith("{")]
+    if not records:
+        return None, []
+    last = max(r["observed_at"] for r in records)
+    return last, [r for r in records if r["observed_at"] == last]
+
+
+def live_now_line(cfg: CollectorConfig) -> str:
+    """Summarize which selected channels were live at the last observer poll, and how many can still
+    be recorded today (not recorded yet, not in progress)."""
+    when, records = last_observation()
+    if when is None:
+        return "live now: no observations yet"
+    selected = {c.username: c.group for c in load_candidates(SELECTED)}
+    registry = ChannelRegistry(cfg.channels_dir / "channel_codes.csv")
+    _, today = session_history([cfg.staging_dir, cfg.archive_dir], COUNTED_MIN * 60)
+    recording = {d.name.split("_", 1)[0] for d in active_recordings(cfg)}
+    live, open_ = Counter(), Counter()
+    for r in records:
+        group = selected.get(r["username"])
+        if group is None or not r.get("live") or not r.get("variants"):
+            continue
+        live[group] += 1
+        code = registry.code_for(r["username"], group)
+        if code not in recording and today[code] == 0:
+            open_[group] += 1
+    local = datetime.fromisoformat(when).astimezone().strftime("%H:%M")
+    groups = "  ".join(f"{g}: {live[g]} live / {open_[g]} not yet recorded" for g in ("koc", "official", "seller"))
+    return f"live now (observer {local}): {sum(live.values())} selected channels live — {groups}"
+
+
 def session_row(d: Path, m: dict) -> str:
     screening = json.loads((d / SCREENING_FILE).read_text()) if (d / SCREENING_FILE).exists() else {}
     share = screening.get("in_domain_share")
@@ -163,6 +205,7 @@ def cmd_status(cfg: CollectorConfig) -> None:
 
     active = active_recordings(cfg)
     watcher_up = bool(find_processes("liveclaim.collector.run", "watch"))
+    print(live_now_line(cfg))
     print(f"\nrecording now: {len(active)}")
     for d in active:
         elapsed, remaining, group = recording_times(d)
@@ -206,7 +249,7 @@ def cmd_status(cfg: CollectorConfig) -> None:
                 print(f"  {ln[:160]}")
 
 
-def cmd_start(cfg: CollectorConfig, until: str, pilot: bool) -> None:
+def cmd_start(cfg: CollectorConfig, until: str, pilot: bool, max_parallel: int = 4) -> None:
     if find_processes("liveclaim.collector.run", "watch"):
         sys.exit("a watcher is already running; see `ctl status`")
     for mount, free, level in disk_report():
@@ -221,17 +264,22 @@ def cmd_start(cfg: CollectorConfig, until: str, pilot: bool) -> None:
 
     cfg.staging_dir.mkdir(parents=True, exist_ok=True)
     py = sys.executable
-    watch_cmd = [py, "-m", "liveclaim.collector.run", "watch", str(SELECTED), "--until", until]
+    watch_cmd = [py, "-m", "liveclaim.collector.run", "watch", str(SELECTED), "--until", until,
+                 "--max-parallel", str(max_parallel)]
     watch_cmd += ["--pilot"] if pilot else []
     observe_cmd = [py, "-m", "liveclaim.collector.observe", str(CANDIDATES), "--out", str(OBSERVATIONS),
                    "--interval", "900", "--until", until]
     for name, cmd in (("watch", watch_cmd), ("observe", observe_cmd)):
+        if name == "observe" and find_processes("liveclaim.collector.observe"):
+            print("observer already running; kept")
+            continue
         out = (cfg.staging_dir / f"{name}.out").open("a", encoding="utf-8")
         proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 start_new_session=True)
         (cfg.staging_dir / f"{name}.pid").write_text(f"{proc.pid}\n")
         print(f"started {name:<8} pid {proc.pid}")
-    print(f"new sessions start until {until}; running ones then finish on their own (up to ~60 min)")
+    print(f"up to {max_parallel} sessions at a time; new sessions start until {until}, "
+          "running ones then finish on their own (up to ~60 min)")
 
 
 def stop_plan(cfg: CollectorConfig, within_min: float | None) -> None:
@@ -265,6 +313,40 @@ def cmd_stop(cfg: CollectorConfig, now: bool, within: float | None) -> None:
     for pid, _ in find_processes("liveclaim.collector.observe"):
         os.kill(pid, signal.SIGTERM)
         print(f"observer {pid}: stopped")
+
+
+EVENT_LINE = re.compile(
+    r"post-processed|post-processing .* failed|WARNING|ERROR|crashed|Traceback|skipping|drained|reached --until"
+)
+
+
+def cmd_events(cfg: CollectorConfig, check_every_s: int = 60) -> None:
+    """Print one line per event worth acting on, for Claude Code's Monitor: a session finished
+    post-processing (time to audit it), warnings/errors, a channel screened out, draining, the
+    watcher no longer running, low disk. Silence means the run is quietly working."""
+    log_path = cfg.staging_dir / "collector.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path.touch()
+    f = log_path.open("r", encoding="utf-8", errors="replace")
+    f.seek(0, 2)
+    next_check, watcher_reported, disk_reported = 0.0, False, set()
+    while True:
+        line = f.readline()
+        if line:
+            if "httpx" not in line and EVENT_LINE.search(line):
+                print(line.strip()[11:200], flush=True)  # drop the date, keep time + message
+            continue
+        if time.time() >= next_check:
+            next_check = time.time() + check_every_s
+            up = bool(find_processes("liveclaim.collector.run", "watch"))
+            if not up and not watcher_reported:
+                print(f"{datetime.now():%H:%M:%S} WATCHER NOT RUNNING", flush=True)
+            watcher_reported = not up
+            for mount, free, level in disk_report():
+                if level != "ok" and mount not in disk_reported:
+                    print(f"{datetime.now():%H:%M:%S} DISK {mount} {free:.0f} GB free [{level}]", flush=True)
+                    disk_reported.add(mount)
+        time.sleep(1)
 
 
 def cmd_kill_after(minutes: float) -> None:
@@ -320,23 +402,27 @@ def main() -> None:
     s = sub.add_parser("start")
     s.add_argument("--until", default="01:00", help="HH:MM: no new sessions afterwards (default 01:00)")
     s.add_argument("--pilot", action="store_true")
+    s.add_argument("--max-parallel", type=int, default=4, help="sessions recorded at once (default 4)")
     sub.add_parser("status")
     st = sub.add_parser("stop")
     st.add_argument("--now", action="store_true", help="end running sessions now instead of letting them finish")
     st.add_argument("--within", type=float, help="let sessions finish if they can within MINUTES, then end them")
     w = sub.add_parser("wrapup")
     w.add_argument("--keep-raw", action="store_true", help="keep the staging copy (incl. raw video) after archiving")
+    sub.add_parser("events", help="stream events worth acting on (for Claude Code's Monitor)")
     k = sub.add_parser("kill-after", help=argparse.SUPPRESS)
     k.add_argument("minutes", type=float)
     args = ap.parse_args()
     os.chdir(PROJECT_ROOT)  # paths (.env, data/, private/) are relative to the project root
     cfg = CollectorConfig.from_env()
     if args.cmd == "start":
-        cmd_start(cfg, args.until, args.pilot)
+        cmd_start(cfg, args.until, args.pilot, args.max_parallel)
     elif args.cmd == "status":
         cmd_status(cfg)
     elif args.cmd == "stop":
         cmd_stop(cfg, args.now, args.within)
+    elif args.cmd == "events":
+        cmd_events(cfg)
     elif args.cmd == "kill-after":
         cmd_kill_after(args.minutes)
     else:
