@@ -66,3 +66,40 @@ def test_security_check_page_is_marked_blocked():
 
     p = parse_product_page("9", "<html><head><title>Security Check</title></head></html>")
     assert p.error == BLOCKED and p.domain_class == "unknown"
+
+
+def test_popped_time_weighting(tmp_path):
+    import gzip
+    import json
+
+    from liveclaim.collector.products import ProductCatalog
+    from liveclaim.collector.report import popped_time_share, summarize
+
+    d = tmp_path / "CH01_20261011T000000Z"
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({
+        "session_id": d.name, "channel_code": "CH01", "group": "koc", "started_ms": 0, "duration_s": 3600,
+        "end_reason": "time_limit", "video_parts": [], "events": {"by_method": {}}}))
+    shop = "WebcastOecLiveShoppingMessage"
+    events = [  # skincare card for 40 min, makeup card for 10 min, closed for the rest
+        {"recv_ms": 0, "method": shop, "data": {"actionType": 1, "popProduct": {"productId": "s"}}},
+        {"recv_ms": 40 * 60000, "method": shop, "data": {"actionType": 1, "popProduct": {"productId": "m"}}},
+        {"recv_ms": 50 * 60000, "method": shop, "data": {"actionType": 2}},
+    ]
+    with gzip.open(d / "events.jsonl.gz", "wt") as f:
+        f.writelines(json.dumps(e) + "\n" for e in events)
+    cache = tmp_path / "products.jsonl"
+    beauty = "Chăm sóc sắc đẹp & Chăm sóc cá nhân"
+    cache.write_text(
+        json.dumps({"product_id": "s", "name": "Serum", "categories": [beauty, "Dưỡng da"]}) + "\n"
+        + json.dumps({"product_id": "m", "name": "Son", "categories": [beauty, "Trang điểm"]}) + "\n")
+    share, minutes, known, total = popped_time_share(summarize(d).pop_ms, ProductCatalog(cache))
+    assert (round(total), round(known)) == (50, 50)
+    assert share == 0.8 and round(minutes["makeup"]) == 10
+
+
+def test_makeup_removers_count_as_skincare():
+    remover = Product("1", name="Nước tẩy trang", categories=["Chăm sóc sắc đẹp & Chăm sóc cá nhân", "Trang điểm", "Tẩy trang"])
+    lipstick = Product("2", name="Son", categories=["Chăm sóc sắc đẹp & Chăm sóc cá nhân", "Trang điểm", "Son môi & Son bóng"])
+    assert remover.domain_class == "skincare" and remover.in_domain
+    assert lipstick.domain_class == "makeup"

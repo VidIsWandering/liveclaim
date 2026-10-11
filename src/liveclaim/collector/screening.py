@@ -1,6 +1,9 @@
 """Score finished sessions by the share of in-domain products, and judge channels by it.
 
-Each finished session gets a ``screening.json`` next to its manifest. A channel is skipped by
+The share is weighted by how long each product card was shown on screen (what the host is
+actually presenting). When most of that time falls on products whose details are unknown, the
+session is "undetermined" and does not count; shops that never pop product cards are scored by
+counting the products in their cart. Each finished session gets a ``screening.json``. A channel is skipped by
 ``watch`` once its sessions show too few skincare/bodycare products: below 50% after one
 session, or a mean below 70% (the selection criterion in docs/02-du-lieu.md) after two or more.
 """
@@ -14,12 +17,16 @@ from collections import defaultdict
 from pathlib import Path
 
 from liveclaim.collector.products import ProductCatalog
-from liveclaim.collector.report import domain_share, summarize
+from liveclaim.collector.report import domain_share, popped_time_share, summarize
 
 SCREENING_FILE = "screening.json"
 MIN_KNOWN_PRODUCTS = 3  # fewer classified products than this says nothing about a channel
 RESCREEN_AFTER_S = 1800  # sessions with unclassified products are scored again once lookups were retried
 MAX_SCREENINGS = 3
+SCREENING_RULE = 2  # bump when the scoring changes so every session is scored again
+# 1: product count; 2: time product cards are on screen, makeup removers count as skincare
+POPPED_EVIDENCE_MIN = 10  # minutes of product cards on screen needed to weight by time
+KNOWN_POPPED_RATIO = 0.5  # share of that time that must be on classified products
 FIRST_SESSION_MIN_SHARE = 0.5
 MIN_SHARE = 0.7
 
@@ -35,16 +42,26 @@ async def screen_pending(roots: list[Path], catalog: ProductCatalog) -> int:
             previous = None
             if (session_dir / SCREENING_FILE).exists():
                 previous = json.loads((session_dir / SCREENING_FILE).read_text(encoding="utf-8"))
-                unknown = previous.get("classes", {}).get("unknown", 0)
+                unknown = previous.get("classes", {}).get("unknown", 0) or previous.get("basis") == "undetermined"
                 age = time.time() - (session_dir / SCREENING_FILE).stat().st_mtime
-                if not unknown or age < RESCREEN_AFTER_S or previous.get("screenings", 1) >= MAX_SCREENINGS:
+                outdated = previous.get("rule", 1) < SCREENING_RULE
+                if not outdated and (not unknown or age < RESCREEN_AFTER_S
+                                     or previous.get("screenings", 1) >= MAX_SCREENINGS):
                     continue
             summary = summarize(session_dir)
             if summary is None:
                 continue
             await catalog.ensure(summary.products)
-            share, classes = domain_share(summary.products, catalog)
+            count_share, classes = domain_share(summary.products, catalog)
             known = sum(n for c, n in classes.items() if c != "unknown")
+            time_share, minutes, known_min, total_min = popped_time_share(summary.pop_ms, catalog)
+            if total_min >= POPPED_EVIDENCE_MIN:
+                if known_min >= KNOWN_POPPED_RATIO * total_min:
+                    basis, share, verdict_ok = "popped_time", time_share, True
+                else:
+                    basis, share, verdict_ok = "undetermined", None, False
+            else:
+                basis, share, verdict_ok = "product_count", count_share, known >= MIN_KNOWN_PRODUCTS
             result = {
                 "session_id": summary.session_id,
                 "channel_code": summary.channel_code,
@@ -52,12 +69,21 @@ async def screen_pending(roots: list[Path], catalog: ProductCatalog) -> int:
                 "products": len(summary.products),
                 "known_products": known,
                 "in_domain_share": share,
+                "basis": basis,
+                "verdict_ok": verdict_ok,
+                "count_share": count_share,
+                "time_share": time_share,
+                "popped_minutes": round(total_min, 1),
+                "known_popped_minutes": round(known_min, 1),
+                "popped_minutes_by_class": {k: round(v, 1) for k, v in minutes.items()},
                 "classes": dict(classes),
                 "screenings": (previous or {}).get("screenings", 0) + 1,
+                "rule": SCREENING_RULE,
             }
             (session_dir / SCREENING_FILE).write_text(json.dumps(result, indent=1), encoding="utf-8")
-            log.info("screened %s: %s in-domain over %d products %s", summary.session_id,
-                     f"{share:.0%}" if share is not None else "n/a", known, dict(classes))
+            log.info("screened %s: %s in-domain (%s; %.0f min of product cards, %d products %s)",
+                     summary.session_id, f"{share:.0%}" if share is not None else "n/a", basis, total_min,
+                     known, dict(classes))
             scored += 1
     return scored
 
@@ -67,8 +93,8 @@ def channel_shares(roots: list[Path], counted_min_seconds: int) -> dict[str, lis
     for root in roots:
         for path in root.glob(f"*/{SCREENING_FILE}"):
             s = json.loads(path.read_text(encoding="utf-8"))
-            if (s["in_domain_share"] is not None and s["known_products"] >= MIN_KNOWN_PRODUCTS
-                    and s["duration_min"] * 60 >= counted_min_seconds):
+            enough = s.get("verdict_ok", s["known_products"] >= MIN_KNOWN_PRODUCTS)
+            if s["in_domain_share"] is not None and enough and s["duration_min"] * 60 >= counted_min_seconds:
                 shares[s["channel_code"]].append(s["in_domain_share"])
     return shares
 

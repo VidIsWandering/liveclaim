@@ -35,6 +35,9 @@ DOMAIN_CLASSES = {
 }
 # Thông tư 06/2011 cosmetics for facial and body skin (docs/02-du-lieu.md §1).
 IN_DOMAIN = {"skincare", "bodycare"}
+# TikTok Shop files makeup removers (micellar water, cleansing oil) under "Trang điểm > Tẩy trang";
+# the project scope counts them as skincare.
+SKINCARE_EXCEPTIONS = {("Trang điểm", "Tẩy trang")}
 
 # How a live-shopping event mentions a product.
 POP, HOT, BAG = "pop", "hot", "bag"
@@ -61,6 +64,8 @@ class Product:
     def domain_class(self) -> str:
         if self.error or not self.categories:
             return "unknown"
+        if tuple(self.categories[1:3]) in SKINCARE_EXCEPTIONS:
+            return "skincare"
         if len(self.categories) >= 2 and self.categories[1] in DOMAIN_CLASSES:
             return DOMAIN_CLASSES[self.categories[1]]
         return "other"

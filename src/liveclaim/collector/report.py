@@ -32,6 +32,20 @@ class SessionSummary:
     comments: int
     products: Counter = field(default_factory=Counter)  # product_id -> mentions
     popped: Counter = field(default_factory=Counter)  # product_id -> pop events
+    pop_ms: Counter = field(default_factory=Counter)  # product_id -> ms its card was shown on screen
+
+
+def pop_change(data: dict) -> tuple[bool, str | None]:
+    """Whether a live-shopping message changes the product card on screen, and to which product
+    (None: card closed)."""
+    if data.get("actionType") == 1 and (data.get("popProduct") or {}).get("productId"):
+        return True, data["popProduct"]["productId"]
+    if data.get("actionType") == 2:
+        return True, None
+    card = ((data.get("oecLiveShoppingMessageV2") or {}).get("commerceInfo") or {}).get("popCardInfo") or {}
+    if card.get("popProductId"):
+        return True, card["popProductId"]
+    return False, None
 
 
 def summarize(session_dir: Path) -> SessionSummary | None:
@@ -46,6 +60,7 @@ def summarize(session_dir: Path) -> SessionSummary | None:
         video_gb=round(sum(p["size"] for p in m["video_parts"]) / 1e9, 2),
         comments=m["events"]["by_method"].get(CHAT, 0),
     )
+    changes: list[tuple[int, str | None]] = []
     with gzip.open(events_path, "rt", encoding="utf-8") as f:
         for line in f:
             rec = json.loads(line)
@@ -55,6 +70,14 @@ def summarize(session_dir: Path) -> SessionSummary | None:
                 s.products[pid] += 1
                 if kind == POP:
                     s.popped[pid] += 1
+            is_pop, pid = pop_change(rec["data"])
+            if is_pop:
+                changes.append((rec["recv_ms"], pid))
+    changes.sort(key=lambda c: c[0])
+    end_ms = m["started_ms"] + int(m["duration_s"] * 1000)
+    for (t, pid), (t_next, _) in zip(changes, [*changes[1:], (end_ms, None)]):
+        if pid is not None and t_next > t:
+            s.pop_ms[pid] += t_next - t
     return s
 
 
@@ -63,6 +86,19 @@ def find_sessions(paths: list[Path]) -> list[Path]:
     for p in paths:
         found += [p] if (p / "manifest.json").exists() else sorted(d.parent for d in p.glob("*/manifest.json"))
     return found
+
+
+def popped_time_share(pop_ms: Counter, catalog: ProductCatalog) -> tuple[float | None, Counter, float, float]:
+    """In-domain share of the time product cards were on screen: (share over classified time,
+    minutes per class, classified minutes, total popped minutes)."""
+    minutes: Counter = Counter()
+    for pid, ms in pop_ms.items():
+        product = catalog.get(pid)
+        minutes[product.domain_class if product else "unknown"] += ms / 60000
+    total = sum(minutes.values())
+    known = total - minutes["unknown"]
+    share = sum(minutes[c] for c in IN_DOMAIN) / known if known else None
+    return share, minutes, known, total
 
 
 def domain_share(product_ids, catalog: ProductCatalog) -> tuple[float | None, Counter]:
