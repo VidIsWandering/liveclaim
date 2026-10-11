@@ -316,6 +316,7 @@ def cmd_stop(cfg: CollectorConfig, now: bool, within: float | None) -> None:
         print(f"observer {pid}: stopped")
 
 
+DEDUP_S = 300
 EVENT_LINE = re.compile(
     r"post-processed|post-processing .* failed|WARNING|ERROR|crashed|Traceback|skipping|drained|reached --until"
 )
@@ -331,11 +332,19 @@ def cmd_events(cfg: CollectorConfig, check_every_s: int = 60) -> None:
     f = log_path.open("r", encoding="utf-8", errors="replace")
     f.seek(0, 2)
     next_check, watcher_reported, disk_reported = 0.0, False, set()
+    last_seen: dict[str, float] = {}  # message without timestamp -> last time it was printed
+    suppressed: Counter = Counter()
     while True:
         line = f.readline()
         if line:
             if "httpx" not in line and EVENT_LINE.search(line):
-                print(line.strip()[11:200], flush=True)  # drop the date, keep time + message
+                message = line.strip()[24:]
+                if time.time() - last_seen.get(message, 0) < DEDUP_S:
+                    suppressed[message] += 1  # e.g. a burst of asyncio socket warnings after a network blip
+                    continue
+                last_seen[message] = time.time()
+                extra = f"  (+{suppressed.pop(message)} similar in the last {DEDUP_S // 60} min)" if suppressed[message] else ""
+                print(line.strip()[11:200] + extra, flush=True)  # drop the date, keep time + message
             continue
         if time.time() >= next_check:
             next_check = time.time() + check_every_s
