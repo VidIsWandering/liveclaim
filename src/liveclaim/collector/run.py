@@ -206,9 +206,10 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 if not status.live:
                     tally["offline" if status.exists else "lookup failed"] += 1
                     continue
-                if not status.variants:
+                if not status.variants:  # login wall on this session (it varies per live), or degraded reply
                     tally["live, no stream data"] += 1
-                    log.info("%s is live but the API returned no stream data", code)
+                    log.info("%s is live but the API returned no stream data; retry in 30 min", code)
+                    retry_after[code] = time.monotonic() + UNRECORDABLE_RETRY_S
                     continue
                 tally["started"] += 1
                 rec = SessionRecorder(username=c.username, channel_code=code, group=c.group,
