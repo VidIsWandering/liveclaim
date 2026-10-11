@@ -103,3 +103,15 @@ def test_makeup_removers_count_as_skincare():
     lipstick = Product("2", name="Son", categories=["Chăm sóc sắc đẹp & Chăm sóc cá nhân", "Trang điểm", "Son môi & Son bóng"])
     assert remover.domain_class == "skincare" and remover.in_domain
     assert lipstick.domain_class == "makeup"
+
+
+def test_failed_lookup_never_replaces_a_successful_one(tmp_path):
+    import json
+
+    from liveclaim.collector.products import BLOCKED, ProductCatalog
+
+    cache = tmp_path / "products.jsonl"
+    ok = {"product_id": "1", "name": "Mặt nạ", "categories": ["Chăm sóc sắc đẹp & Chăm sóc cá nhân", "Dưỡng da", "Mặt nạ"]}
+    blocked = {"product_id": "1", "error": BLOCKED}  # written later by a rate-limited process
+    cache.write_text(json.dumps(ok) + "\n" + json.dumps(blocked) + "\n")
+    assert ProductCatalog(cache).get("1").domain_class == "skincare"

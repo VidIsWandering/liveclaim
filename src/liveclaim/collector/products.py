@@ -136,8 +136,15 @@ class ProductCatalog:
         self._products: dict[str, Product] = {}
         if cache_path.exists():
             for line in cache_path.read_text(encoding="utf-8").splitlines():
-                rec = json.loads(line)
-                self._products[rec["product_id"]] = Product(**rec)
+                self._remember(Product(**json.loads(line)))
+
+    def _remember(self, product: Product) -> None:
+        """Keep the newest record, except that a failed lookup never replaces a successful one
+        (several processes share the append-only cache, and one may be rate limited)."""
+        known = self._products.get(product.product_id)
+        if known is not None and known.error is None and product.error is not None:
+            return
+        self._products[product.product_id] = product
 
     def get(self, product_id: str) -> Product | None:
         return self._products.get(product_id)
@@ -168,7 +175,7 @@ class ProductCatalog:
                         product = Product(product_id=pid, fetched_at=int(time.time()), error=type(exc).__name__)
                     if previous is not None and product.error:
                         product.attempts = previous.attempts + 1
-                    self._products[pid] = product
+                    self._remember(product)
                     cache.write(json.dumps(asdict(product), ensure_ascii=False) + "\n")
                     if product.error == BLOCKED:
                         break

@@ -23,8 +23,9 @@ SCREENING_FILE = "screening.json"
 MIN_KNOWN_PRODUCTS = 3  # fewer classified products than this says nothing about a channel
 RESCREEN_AFTER_S = 1800  # sessions with unclassified products are scored again once lookups were retried
 MAX_SCREENINGS = 3
-SCREENING_RULE = 2  # bump when the scoring changes so every session is scored again
-# 1: product count; 2: time product cards are on screen, makeup removers count as skincare
+SCREENING_RULE = 3  # bump when the scoring changes so every session is scored again
+# 1: product count; 2: time product cards are on screen, makeup removers count as skincare;
+# 3: product cache keeps successful lookups over later failed ones
 POPPED_EVIDENCE_MIN = 10  # minutes of product cards on screen needed to weight by time
 KNOWN_POPPED_RATIO = 0.5  # share of that time that must be on classified products
 FIRST_SESSION_MIN_SHARE = 0.5
