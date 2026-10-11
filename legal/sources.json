@@ -1,0 +1,392 @@
+[
+ {
+  "id": "luat-122-2025-qh15",
+  "number": "122/2025/QH15",
+  "kind": "Luật",
+  "title": "Luật Thương mại điện tử",
+  "issuer": "Quốc hội",
+  "issued": "2025-12-10",
+  "effective": "2026-07-01",
+  "status": "in_force",
+  "status_note": "Hiệu lực theo Điều 40.",
+  "role": "core",
+  "scope": "Trách nhiệm trong livestream bán hàng: Điều 22 (nền tảng, lưu dữ liệu ≥ 01 năm), Điều 23 (người bán), Điều 24 (người livestream: không thông tin gian dối, gây nhầm lẫn; dừng phát khi phát hiện vi phạm)",
+  "files": [
+   {
+    "path": "luat_122_2025_qh15.docx",
+    "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/122-1769482625737929639063.docx",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 468683",
+    "retrieved": "2026-10-11",
+    "sha256": "da1b3752010e23fa085f694f56e8c663675e293a9932372909235331a49f4c43"
+   },
+   {
+    "path": "luat_122_2025_qh15.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/27/122signed-17694826033991158478619.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 468683, bản ký số",
+    "retrieved": "2026-10-11",
+    "sha256": "d7ed3ddf521daf234f05be33d4247b0b4118321fa703e5f64ec8b08490af7afd"
+   }
+  ],
+  "text_from": [
+   "luat_122_2025_qh15.docx"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "nd-248-2026-ndcp",
+  "number": "248/2026/NĐ-CP",
+  "kind": "Nghị định",
+  "title": "Quy định chi tiết một số điều của Luật Thương mại điện tử",
+  "issuer": "Chính phủ",
+  "issued": "2026-06-30",
+  "effective": "2026-07-01",
+  "status": "in_force",
+  "status_note": "Điều 52: xác thực điện tử danh tính người bán và người livestream áp dụng từ 01/01/2027.",
+  "role": "core",
+  "scope": "Chi tiết Luật TMĐT, gồm quy chế hoạt động livestream bán hàng (Điều 12)",
+  "replaces": [
+   "52/2013/NĐ-CP",
+   "85/2021/NĐ-CP"
+  ],
+  "files": [
+   {
+    "path": "nd_248_2026_ndcp.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/7/18/469983-1784195076_v1_1784336573_signed.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 469983, bản ký số",
+    "retrieved": "2026-10-11",
+    "sha256": "e5bace31e4f5820d8ac7847e7b2eed7d52e2a57b8314b7c1260ede11fb349693"
+   }
+  ],
+  "text_from": [
+   "nd_248_2026_ndcp.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "vbhn-88-2025-vpqh",
+  "number": "88/VBHN-VPQH",
+  "kind": "Văn bản hợp nhất",
+  "title": "Luật Quảng cáo (hợp nhất)",
+  "issuer": "Văn phòng Quốc hội",
+  "issued": "2025-08-22",
+  "effective": "2013-01-01",
+  "status": "in_force",
+  "status_note": "Hợp nhất Luật 16/2012/QH13 với các luật sửa đổi đến 75/2025/QH15; chú thích ghi hiệu lực từng điều sửa đổi (phần lớn từ 01/01/2026).",
+  "role": "core",
+  "scope": "Luật Quảng cáo hợp nhất: hành vi cấm (Điều 8), người chuyển tải và người có ảnh hưởng (Điều 15a), yêu cầu nội dung (Điều 19), điều kiện quảng cáo mỹ phẩm (Điều 20 khoản 4 điểm b)",
+  "files": [
+   {
+    "path": "vbhn_88_2025_vpqh.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/8/45976/58538-1-20251243-124488-vbhn-vpqh.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 45976",
+    "retrieved": "2026-10-11",
+    "sha256": "3e99b0c3b679f94177f7612ab7cab0e7d0088fadd49a3b05729e17bc1ca96676"
+   }
+  ],
+  "text_from": [
+   "vbhn_88_2025_vpqh.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "luat-75-2025-qh15",
+  "number": "75/2025/QH15",
+  "kind": "Luật",
+  "title": "Luật sửa đổi, bổ sung một số điều của Luật Quảng cáo",
+  "issuer": "Quốc hội",
+  "issued": "2025-06-16",
+  "effective": "2026-01-01",
+  "status": "in_force",
+  "status_note": "Hiệu lực theo Điều 3.",
+  "role": "supporting",
+  "scope": "Luật sửa đổi Luật Quảng cáo; nội dung đã nằm trong VBHN 88, giữ để trích dẫn điều khoản sửa đổi gốc",
+  "amends": [
+   "vbhn-88-2025-vpqh"
+  ],
+  "files": [
+   {
+    "path": "luat_75_2025_qh15.pdf",
+    "url": "https://storage-vnportal.vnpt.vn/gov-hni/7218/VanBan/2025/7/30/LU%E1%BA%ACT%20S%E1%BB%ACA%20%C4%90%E1%BB%94I%20B%E1%BB%94%20SUNG%20LU%E1%BA%ACT%20QU%E1%BA%A2NG%20C%C3%81O.pdf",
+    "source": "Cổng thông tin điện tử TP Hà Nội (storage-vnportal.vnpt.vn/gov-hni)",
+    "retrieved": "2026-10-11",
+    "sha256": "ba10b7d95dd00f7062a64f62899bcb916065fd9ca8c3005402a91eb44a624328"
+   }
+  ],
+  "text_from": [
+   "luat_75_2025_qh15.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "nd-342-2025-ndcp",
+  "number": "342/2025/NĐ-CP",
+  "kind": "Nghị định",
+  "title": "Quy định chi tiết một số điều của Luật Quảng cáo",
+  "issuer": "Chính phủ",
+  "issued": "2025-12-26",
+  "effective": "2026-02-15",
+  "status": "in_force",
+  "status_note": "Hiệu lực theo Điều 32.",
+  "role": "core",
+  "scope": "Yêu cầu nội dung quảng cáo mỹ phẩm (Điều 4): không gây hiểu nhầm là thuốc, phù hợp tính năng đã công bố, không dùng danh nghĩa cơ sở y tế, nhân viên y tế",
+  "replaces": [
+   "181/2013/NĐ-CP",
+   "70/2021/NĐ-CP"
+  ],
+  "files": [
+   {
+    "path": "nd_342_2025_ndcp.docx",
+    "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/1/22/342cp-17690650314311267364841.docx",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 468584",
+    "retrieved": "2026-10-11",
+    "sha256": "81121bed039928dff6805974765970f67047e3cc7afd2ac829564565666dea3a"
+   },
+   {
+    "path": "nd_342_2025_ndcp.pdf",
+    "url": "https://hcc.nghean.gov.vn/laws/detail/Nghi-dinh-so-342-2025-ND-CP-cua-Chinh-phu-Quy-dinh-chi-tiet-mot-so-dieu-cua-Luat-Quang-cao-2083/?download=1&id=0",
+    "source": "Cổng dịch vụ công tỉnh Nghệ An (hcc.nghean.gov.vn), bản ký số dạng ảnh",
+    "retrieved": "2026-10-11",
+    "sha256": "ebaf3283a2330aa2819ad6fc971de7c02cc8b7044a38915d4cbe0def82986f56"
+   }
+  ],
+  "text_from": [
+   "nd_342_2025_ndcp.docx"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "nd-87-2026-ndcp",
+  "number": "87/2026/NĐ-CP",
+  "kind": "Nghị định",
+  "title": "Quy định xử phạt vi phạm hành chính trong lĩnh vực văn hóa và quảng cáo",
+  "issuer": "Chính phủ",
+  "issued": "2026-03-27",
+  "effective": "2026-05-15",
+  "status": "in_force",
+  "status_note": "Hiệu lực theo Điều 93.",
+  "role": "core",
+  "scope": "Xử phạt quảng cáo: hành vi cấm (Điều 50), người có ảnh hưởng (Điều 51), nội dung (Điều 53), quảng cáo mỹ phẩm (Điều 70)",
+  "replaces": [
+   "38/2021/NĐ-CP",
+   "128/2022/NĐ-CP",
+   "Điều 4 NĐ 129/2021/NĐ-CP"
+  ],
+  "files": [
+   {
+    "path": "nd_87_2026_ndcp.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/4/23/469359-1776912733_v1_1776913093_signed.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 469359, bản ký số",
+    "retrieved": "2026-10-11",
+    "sha256": "89d3ba1f60b2e1382173c0e3a995b68725c797f7b476bd0906b6e7f06554ce2a"
+   }
+  ],
+  "text_from": [
+   "nd_87_2026_ndcp.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "tt-06-2011-byt",
+  "number": "06/2011/TT-BYT",
+  "kind": "Thông tư",
+  "title": "Quy định về quản lý mỹ phẩm",
+  "issuer": "Bộ Y tế",
+  "issued": "2011-01-25",
+  "effective": "2011-04-01",
+  "status": "check",
+  "status_note": "Bản gốc 2011. Chưa có bản hợp nhất; các văn bản sửa đổi khác ngoài TT 34/2025 chưa kiểm. Chưa xác minh hiệu lực của Chương VI (quảng cáo mỹ phẩm, Điều 21–31) sau Luật 75/2025 và NĐ 342/2025.",
+  "role": "core",
+  "scope": "Định nghĩa mỹ phẩm (Điều 2); hướng dẫn ASEAN về công bố tính năng mỹ phẩm (Phụ lục 03-MP), gồm danh sách tính năng không được chấp nhận",
+  "amended_by": [
+   "tt-34-2025-byt"
+  ],
+  "files": [
+   {
+    "path": "tt_06_2011_byt.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2011/1/7816/4291-1-2011107-108-062011tt-bytpdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 7816",
+    "retrieved": "2026-10-11",
+    "sha256": "291578c5f4dea820235a38d44e93377cb1a6c8c11869288fde67c410db069b06"
+   }
+  ],
+  "text_from": [
+   "tt_06_2011_byt.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "tt-34-2025-byt",
+  "number": "34/2025/TT-BYT",
+  "kind": "Thông tư",
+  "title": "Sửa đổi, bổ sung một số điều của Thông tư số 06/2011/TT-BYT quy định về quản lý mỹ phẩm",
+  "issuer": "Bộ Y tế",
+  "issued": "2025-07-03",
+  "effective": "2025-08-18",
+  "status": "in_force",
+  "status_note": "Số và ngày ban hành, ngày hiệu lực được đóng dấu dạng ảnh; đã đọc trực tiếp trên bản gốc (trang 1 và trang 6).",
+  "role": "supporting",
+  "scope": "Sửa đổi TT 06/2011 về phiếu công bố sản phẩm (không chạm phần quảng cáo)",
+  "amends": [
+   "tt-06-2011-byt"
+  ],
+  "files": [
+   {
+    "path": "tt_34_2025_byt.pdf",
+    "url": "https://svhttdl.laichau.gov.vn/upload/105045/20250708/TT_34_cua_BYT_04f82.pdf",
+    "source": "Sở VHTTDL tỉnh Lai Châu (svhttdl.laichau.gov.vn); trùng khớp bản trên hcc.nghean.gov.vn; Công báo điện tử không có bản này",
+    "retrieved": "2026-10-11",
+    "sha256": "0518655cb29f2b303a48be64d2491a842f30f84bc8eec0d15eda9dc1895dec61"
+   }
+  ],
+  "text_from": [
+   "tt_34_2025_byt.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "nd-90-2026-ndcp",
+  "number": "90/2026/NĐ-CP",
+  "kind": "Nghị định",
+  "title": "Quy định xử phạt vi phạm hành chính trong lĩnh vực y tế",
+  "issuer": "Chính phủ",
+  "issued": "2026-03-30",
+  "effective": "2026-05-15",
+  "status": "in_force",
+  "status_note": "Hiệu lực theo Điều 115.",
+  "role": "supporting",
+  "scope": "Xử phạt trong lĩnh vực y tế: công bố, sản xuất, mua bán mỹ phẩm (Điều 68–70)",
+  "replaces": [
+   "117/2020/NĐ-CP",
+   "Điều 2 và khoản 1 Điều 3 NĐ 124/2021/NĐ-CP",
+   "Điều 2 NĐ 371/2025/NĐ-CP"
+  ],
+  "files": [
+   {
+    "path": "nd_90_2026_ndcp.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/4/15/469243-1776161409_v1_1776215128_signed.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 469243, bản ký số",
+    "retrieved": "2026-10-11",
+    "sha256": "84c946a8d3c7d8c0070d1e36d91255ee92c78a2237fb2bcfdc2f1f0426387cbb"
+   }
+  ],
+  "text_from": [
+   "nd_90_2026_ndcp.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "luat-19-2023-qh15",
+  "number": "19/2023/QH15",
+  "kind": "Luật",
+  "title": "Luật Bảo vệ quyền lợi người tiêu dùng",
+  "issuer": "Quốc hội",
+  "issued": "2023-06-20",
+  "effective": "2024-07-01",
+  "status": "in_force",
+  "status_note": "Hiệu lực theo Điều 79.",
+  "role": "supporting",
+  "scope": "Luật BVQLNTD: hành vi bị cấm, nghĩa vụ cung cấp thông tin, khái niệm người có ảnh hưởng (Luật Quảng cáo Điều 15a dẫn chiếu)",
+  "files": [
+   {
+    "path": "luat_19_2023_qh15.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2023/6/39843/45917-1-2023865-86619-2023-qh15.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 39843",
+    "retrieved": "2026-10-11",
+    "sha256": "d9d8d76b585eaf81c5e59f51f2c309a7c1e3797ee2b165d4c2fd38d83ad50a19"
+   }
+  ],
+  "text_from": [
+   "luat_19_2023_qh15.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "nd-55-2024-ndcp",
+  "number": "55/2024/NĐ-CP",
+  "kind": "Nghị định",
+  "title": "Quy định chi tiết một số điều của Luật Bảo vệ quyền lợi người tiêu dùng",
+  "issuer": "Chính phủ",
+  "issued": "2024-05-16",
+  "effective": "2024-07-01",
+  "status": "in_force",
+  "status_note": "Hiệu lực theo Điều 29.",
+  "role": "supporting",
+  "scope": "Chi tiết Luật BVQLNTD, gồm tiêu chí người có ảnh hưởng (Điều 3)",
+  "replaces": [
+   "99/2011/NĐ-CP"
+  ],
+  "files": [
+   {
+    "path": "nd_55_2024_ndcp.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2024/5/41942/50266-1-2024687-68855-2024-nd-cp.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 41942",
+    "retrieved": "2026-10-11",
+    "sha256": "b928208ad4453ee835521b99e41a063a4cf62b28d260625ac7b8e1c007ba0c47"
+   }
+  ],
+  "text_from": [
+   "nd_55_2024_ndcp.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "vbhn-03-2025-bct",
+  "number": "03/VBHN-BCT",
+  "kind": "Văn bản hợp nhất",
+  "title": "Nghị định quy định xử phạt vi phạm hành chính trong hoạt động thương mại, sản xuất, buôn bán hàng giả, hàng cấm và bảo vệ quyền lợi người tiêu dùng (hợp nhất)",
+  "issuer": "Bộ Công Thương",
+  "issued": "2025-04-23",
+  "effective": "2020-10-15",
+  "status": "in_force",
+  "status_note": "Hợp nhất NĐ 98/2020/NĐ-CP với NĐ 17/2022/NĐ-CP và NĐ 24/2025/NĐ-CP. Chưa thấy nghị định thay thế trên Công báo (tra ngày 2026-10-11); Bộ Công Thương có dự thảo thay thế năm 2025.",
+  "role": "supporting",
+  "scope": "Xử phạt trong thương mại, hàng giả, BVQLNTD và thương mại điện tử (Điều 46–66)",
+  "files": [
+   {
+    "path": "vbhn_03_2025_bct_p1.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/4/44925/56398-1-2025723-72403-vbhn-bct.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 44925, Công báo số 723+724",
+    "retrieved": "2026-10-11",
+    "sha256": "e787c7c6ac03fe2adf2e1832fb14e609487c2a1182307b0a5ef8d15f7b78838e"
+   },
+   {
+    "path": "vbhn_03_2025_bct_p2.pdf",
+    "url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/4/44925/56401-1-2025725-72603-vbhn-bct.pdf",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 44925, Công báo số 725+726",
+    "retrieved": "2026-10-11",
+    "sha256": "361ad428689df1708b62a17fda36e2e6abc4d6c75a8209c3c4c44531fcd0b1ca"
+   }
+  ],
+  "text_from": [
+   "vbhn_03_2025_bct_p1.pdf",
+   "vbhn_03_2025_bct_p2.pdf"
+  ],
+  "status_checked": "2026-10-11"
+ },
+ {
+  "id": "vbhn-55-2026-bct",
+  "number": "55/VBHN-BCT",
+  "kind": "Văn bản hợp nhất",
+  "title": "Nghị định quy định chi tiết Luật Thương mại về hoạt động xúc tiến thương mại (hợp nhất)",
+  "issuer": "Bộ Công Thương",
+  "issued": "2026-07-01",
+  "effective": "2018-07-15",
+  "status": "in_force",
+  "status_note": "Hợp nhất NĐ 81/2018/NĐ-CP với NĐ 128/2024/NĐ-CP (hiệu lực 01/12/2024) và NĐ 239/2026/NĐ-CP (hiệu lực 26/06/2026). NĐ 239/2026 bãi bỏ Điều 6, 7 (hạn mức giá trị và mức giảm giá tối đa); khoản 1 Điều 10 vẫn dẫn chiếu Điều 7 đã bãi bỏ.",
+  "role": "supporting",
+  "scope": "Khuyến mại (NĐ 81/2018 hợp nhất): hình thức khuyến mại, giảm giá (Điều 10), nghĩa vụ thương nhân (Điều 16)",
+  "files": [
+   {
+    "path": "vbhn_55_2026_bct.docx",
+    "url": "https://congbaocdn.chinhphu.vn/180507251028987904/2026/7/7/469977-1783416643_1783417902_signed.docx",
+    "source": "Công báo điện tử (congbao.chinhphu.vn), văn bản 469977",
+    "retrieved": "2026-10-11",
+    "sha256": "8f5fbd554e93874940d0b6235506e0116052447e30b49679ab9ff2d3cac42d5d"
+   }
+  ],
+  "text_from": [
+   "vbhn_55_2026_bct.docx"
+  ],
+  "status_checked": "2026-10-11"
+ }
+]
