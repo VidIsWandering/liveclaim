@@ -34,3 +34,7 @@ testpaths = ["tests"]
 # The collector catches broad exceptions at network boundaries on purpose:
 # a long-running recording must survive any single failure.
 ignore = ["BLE001"]
+
+[tool.ruff.lint.per-file-ignores]
+# One-off import scripts read small local files inside asyncio.run(); blocking I/O there is fine.
+"scripts/*" = ["ASYNC230"]
