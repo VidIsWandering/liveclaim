@@ -22,7 +22,7 @@ import torch
 from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
 MODEL = "vinai/PhoWhisper-large"
-INPUT = next(iter(glob.glob("/kaggle/input/*")), "/kaggle/input")
+INPUT = "/kaggle/input"  # datasets are mounted at varying depths (/kaggle/input/datasets/<owner>/<slug>)
 OUTPUT = "/kaggle/working/transcripts"
 BATCH = int(os.environ.get("BATCH", "24"))
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -50,7 +50,7 @@ def main() -> None:
     print(f"device {DEVICE}, input {INPUT}", flush=True)
     processor = WhisperProcessor.from_pretrained(MODEL)
     model = WhisperForConditionalGeneration.from_pretrained(MODEL, torch_dtype=DTYPE).to(DEVICE).eval()
-    sessions = sorted(d for d in glob.glob(os.path.join(INPUT, "*")) if os.path.exists(os.path.join(d, "utterances.jsonl")))
+    sessions = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(INPUT, "**", "utterances.jsonl"), recursive=True))
     print(f"{len(sessions)} sessions", flush=True)
     total_audio = total_time = 0.0
     for session_dir in sessions:

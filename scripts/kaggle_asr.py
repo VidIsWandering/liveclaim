@@ -62,9 +62,9 @@ def upload() -> None:
     (EXPORT_DIR / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
     exists = DATASET_SLUG in kaggle("datasets", "list", "--mine", "-s", DATASET_SLUG, "--csv", capture=True)
     if exists:
-        kaggle("datasets", "version", "-p", str(EXPORT_DIR), "-m", "add sessions", "--dir-mode", "tar", "-q")
+        kaggle("datasets", "version", "-p", str(EXPORT_DIR), "-m", "add sessions", "--dir-mode", "zip", "-q")
     else:  # datasets are private unless --public is given
-        kaggle("datasets", "create", "-p", str(EXPORT_DIR), "--dir-mode", "tar", "-q")
+        kaggle("datasets", "create", "-p", str(EXPORT_DIR), "--dir-mode", "zip", "-q")
 
 
 def push() -> None:
