@@ -6,8 +6,8 @@ the registry. The extracted text goes to legal/text/<id>.md with one heading per
 so labels, rules and prompts can quote the exact wording (CLAUDE.md: every provision used must be
 checked against the original text in this corpus).
 
-    uv run --no-project --with pdfminer.six python scripts/legal_corpus.py fetch [--record]
-    uv run --no-project --with pdfminer.six python scripts/legal_corpus.py extract [id ...]
+    uv run --group tools python scripts/legal_corpus.py fetch [--record]
+    uv run --group tools python scripts/legal_corpus.py extract [id ...]
 """
 
 import argparse
