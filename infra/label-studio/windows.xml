@@ -1,0 +1,46 @@
+<!-- Layers A and B (docs/annotation-guideline.md): one task is one 10-minute window.
+     Spans over utterances carry an aspect; each span gets a risk level, the rules applied, the
+     product and an optional UNSURE flag. Product segments are regions on the audio timeline,
+     labelled with the session's catalog codes (dynamic labels from the task data). -->
+<View>
+  <Header value="$title"/>
+  <Text name="catalog" value="$catalog_text"/>
+  <Audio name="audio" value="$audio" sync="text" hotkey="space"/>
+  <Labels name="segment" toName="audio" choice="single" value="$segment_labels"/>
+  <View style="display: flex; gap: 1em">
+    <View style="flex: 3">
+      <ParagraphLabels name="aspect" toName="text">
+        <Label value="CONG_DUNG" background="#2f6fbd"/>
+        <Label value="THANH_PHAN_AN_TOAN" background="#2e8b57"/>
+        <Label value="XUAT_XU_CHUNG_NHAN" background="#8a5a00"/>
+        <Label value="GIA" background="#7b3fa0"/>
+        <Label value="KHUYEN_MAI" background="#b0306a"/>
+        <Label value="BAO_HANH_DOI_TRA" background="#4a5a6a"/>
+        <Label value="ASR_UNREADABLE" background="#999999"/>
+      </ParagraphLabels>
+      <Paragraphs name="text" value="$utterances" layout="dialogue" nameKey="time" textKey="text"
+                  sync="audio" contextScroll="true"/>
+    </View>
+    <View style="flex: 2; position: sticky; top: 0">
+      <Header value="Mức rủi ro" size="5"/>
+      <Choices name="risk" toName="text" perRegion="true" choice="single" required="true">
+        <Choice value="VI_PHAM"/>
+        <Choice value="CAN_CAN_CU"/>
+        <Choice value="KHONG_RUI_RO"/>
+      </Choices>
+      <Header value="Rule" size="5"/>
+      <Choices name="rule" toName="text" perRegion="true" choice="multiple" showInline="true">
+        <Choice value="R01"/><Choice value="R02"/><Choice value="R03"/><Choice value="R04"/>
+        <Choice value="R05"/><Choice value="R06a"/><Choice value="R06b"/><Choice value="R07"/>
+        <Choice value="R08"/><Choice value="R09"/><Choice value="R10"/><Choice value="R11"/>
+        <Choice value="R12"/>
+      </Choices>
+      <Header value="Sản phẩm" size="5"/>
+      <Choices name="product" toName="text" perRegion="true" choice="single" value="$product_choices"/>
+      <Choices name="flags" toName="text" perRegion="true" choice="multiple">
+        <Choice value="UNSURE"/>
+        <Choice value="ASR_ERROR"/>
+      </Choices>
+    </View>
+  </View>
+</View>
