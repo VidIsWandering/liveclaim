@@ -2,11 +2,13 @@
 
 Input dataset (attached to the kernel): <session_id>/audio16k_*.flac + <session_id>/utterances.jsonl.
 Output: /kaggle/working/transcripts/<session_id>.jsonl, one line per utterance with the text and
-signals for spotting hallucinations (average log-probability, compression ratio). Sessions that
-already have an output file are skipped, so a run that hits the time limit can be resumed.
+its compression ratio (high values flag repetitive Whisper hallucinations). Sessions that already
+have an output file are skipped, so a run that hits the time limit can be resumed.
 
 Runs on one GPU in fp16 with greedy decoding; utterances are at most about 15 s, so each fits the
-30 s Whisper window without chunking.
+30 s Whisper window without chunking. Per-token scores are not requested: returning them makes
+transformers stack the cross-attention cache of the whole batch (about 245 MB per utterance for the
+large model), which ran a 15 GB T4 out of memory at batch 24.
 """
 
 import glob
@@ -24,7 +26,8 @@ from transformers import WhisperForConditionalGeneration, WhisperProcessor
 MODEL = "vinai/PhoWhisper-large"
 INPUT = "/kaggle/input"  # datasets are mounted at varying depths (/kaggle/input/datasets/<owner>/<slug>)
 OUTPUT = "/kaggle/working/transcripts"
-BATCH = int(os.environ.get("BATCH", "24"))
+BATCH = int(os.environ.get("BATCH", "16"))
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
 
@@ -68,16 +71,13 @@ def main() -> None:
             idx = order[b:b + BATCH]
             feats = processor([audio[i] for i in idx], sampling_rate=16000, return_tensors="pt").input_features
             with torch.inference_mode():
-                gen = model.generate(feats.to(DEVICE, DTYPE), language="vi", task="transcribe",
-                                     max_new_tokens=440, return_dict_in_generate=True, output_scores=True)
-            scores = model.compute_transition_scores(gen.sequences, gen.scores, normalize_logits=True)
-            texts = processor.batch_decode(gen.sequences, skip_special_tokens=True)
+                sequences = model.generate(feats.to(DEVICE, DTYPE), language="vi", task="transcribe",
+                                           max_new_tokens=224)
+            texts = processor.batch_decode(sequences, skip_special_tokens=True)
             for j, i in enumerate(idx):
-                valid = scores[j][torch.isfinite(scores[j]) & (scores[j] != 0)]
                 text = texts[j].strip()
                 rows.append((i, {"utterance_id": utts[i]["utterance_id"], "part": utts[i]["part"],
                                  "start_ms": utts[i]["start_ms"], "end_ms": utts[i]["end_ms"], "text": text,
-                                 "avg_logprob": round(float(valid.mean()), 4) if len(valid) else None,
                                  "compression_ratio": round(compression_ratio(text), 3)}))
         rows.sort()
         with open(out_path + ".tmp", "w", encoding="utf-8") as f:
