@@ -26,3 +26,6 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# generated per user by scripts/kaggle_asr.py
+kaggle/*/kernel-metadata.json

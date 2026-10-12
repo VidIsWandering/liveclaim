@@ -1,0 +1,97 @@
+"""Run PhoWhisper-large transcription of recorded sessions on Kaggle (free GPU).
+
+    uv run python scripts/kaggle_asr.py export      # copy audio16k + utterances of archived sessions
+    uv run python scripts/kaggle_asr.py upload      # private Kaggle dataset (create, then new versions)
+    uv run python scripts/kaggle_asr.py push        # start the kernel kaggle/phowhisper/transcribe.py
+    uv run python scripts/kaggle_asr.py status
+    uv run python scripts/kaggle_asr.py fetch       # transcripts -> data/transcripts/phowhisper/
+
+Only the 16 kHz audio and the VAD segment list leave the machine (no comments, video or viewer
+data), into a private dataset. The Kaggle API token stays in ~/.kaggle/kaggle.json.
+"""
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ARCHIVE = Path("/mnt/d/liveclaim/sessions")
+EXPORT_DIR = Path("data/kaggle/asr_input")
+KERNEL_DIR = Path("kaggle/phowhisper")
+OUT_DIR = Path("data/transcripts/phowhisper")
+DATASET_SLUG = "liveclaim-asr-input"
+KERNEL_SLUG = "liveclaim-phowhisper"
+
+
+def kaggle(*args: str, capture: bool = False) -> str:
+    cmd = ["uvx", "--from", "kaggle", "kaggle", *args]
+    res = subprocess.run(cmd, check=True, text=True, capture_output=capture)
+    return res.stdout if capture else ""
+
+
+def username() -> str:
+    for line in kaggle("config", "view", capture=True).splitlines():
+        if line.strip().startswith("- username:"):
+            return line.split(":", 1)[1].strip()
+    sys.exit("no Kaggle username configured (~/.kaggle/kaggle.json)")
+
+
+def export(sessions: list[str]) -> None:
+    EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+    dirs = [ARCHIVE / s for s in sessions] if sessions else sorted(p.parent for p in ARCHIVE.glob("*/utterances.jsonl"))
+    total = 0
+    for d in dirs:
+        dest = EXPORT_DIR / d.name
+        dest.mkdir(exist_ok=True)
+        for f in [d / "utterances.jsonl", *sorted(d.glob("audio16k_*.flac"))]:
+            if not (dest / f.name).exists() or (dest / f.name).stat().st_size != f.stat().st_size:
+                shutil.copy2(f, dest / f.name)
+            total += f.stat().st_size
+    print(f"{len(dirs)} sessions, {total / 1e9:.2f} GB in {EXPORT_DIR}")
+
+
+def upload() -> None:
+    user = username()
+    meta = {"title": "LiveClaim ASR input", "id": f"{user}/{DATASET_SLUG}", "licenses": [{"name": "other"}]}
+    (EXPORT_DIR / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
+    exists = DATASET_SLUG in kaggle("datasets", "list", "--mine", "-s", DATASET_SLUG, "--csv", capture=True)
+    if exists:
+        kaggle("datasets", "version", "-p", str(EXPORT_DIR), "-m", "add sessions", "--dir-mode", "tar", "-q")
+    else:  # datasets are private unless --public is given
+        kaggle("datasets", "create", "-p", str(EXPORT_DIR), "--dir-mode", "tar", "-q")
+
+
+def push() -> None:
+    user = username()
+    meta = {"id": f"{user}/{KERNEL_SLUG}", "title": KERNEL_SLUG, "code_file": "transcribe.py",
+            "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": True,
+            "enable_internet": True, "dataset_sources": [f"{user}/{DATASET_SLUG}"]}
+    (KERNEL_DIR / "kernel-metadata.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    kaggle("kernels", "push", "-p", str(KERNEL_DIR))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("export")
+    e.add_argument("sessions", nargs="*", help="session ids (default: every archived session)")
+    for name in ("upload", "push", "status", "fetch"):
+        sub.add_parser(name)
+    args = ap.parse_args()
+    if args.cmd == "export":
+        export(args.sessions)
+    elif args.cmd == "upload":
+        upload()
+    elif args.cmd == "push":
+        push()
+    elif args.cmd == "status":
+        kaggle("kernels", "status", f"{username()}/{KERNEL_SLUG}")
+    else:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        kaggle("kernels", "output", f"{username()}/{KERNEL_SLUG}", "-p", str(OUT_DIR))
+
+
+if __name__ == "__main__":
+    main()
