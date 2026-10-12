@@ -44,11 +44,16 @@ def load_utterances(session: Path, minutes: float, offset_frac: float = 0.4) -> 
     return picked
 
 
-def run(model_dir: Path, method: str, threads: int, utts: list[dict], batch: int) -> tuple[list[str], float]:
+def run(model_dir: Path, method: str, threads: int, utts: list[dict], batch: int,
+        hotwords: Path | None = None, hotwords_score: float = 1.5) -> tuple[list[str], float]:
     files = model_files(model_dir)
+    extra = {}
+    if hotwords:  # needs modified_beam_search and the BPE vocabulary exported next to bpe.model
+        extra = {"hotwords_file": str(hotwords), "hotwords_score": hotwords_score,
+                 "modeling_unit": "bpe", "bpe_vocab": str(model_dir / "bpe.vocab")}
     recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
         **files, num_threads=threads, sample_rate=16000, feature_dim=80, decoding_method=method,
-        max_active_paths=4)
+        max_active_paths=4, **extra)
     texts: list[str] = []
     t0 = time.perf_counter()
     for i in range(0, len(utts), batch):
@@ -70,6 +75,8 @@ def main() -> None:
     ap.add_argument("--methods", nargs="+", default=["greedy_search"])
     ap.add_argument("--threads", nargs="+", type=int, default=[1])
     ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--hotwords", type=Path, help="one phrase per line, upper case")
+    ap.add_argument("--hotwords-scores", nargs="+", type=float, default=[1.5])
     ap.add_argument("--out", type=Path, default=Path("data/asr_probe"))
     args = ap.parse_args()
 
@@ -77,19 +84,18 @@ def main() -> None:
     audio_s = sum(len(u["samples"]) for u in utts) / 16000
     print(f"{len(utts)} utterances, {audio_s / 60:.1f} min of speech from {len(args.sessions)} sessions")
     args.out.mkdir(parents=True, exist_ok=True)
-    for model in args.models:
-        for method in args.methods:
-            for threads in args.threads:
-                texts, elapsed = run(model, method, threads, utts, args.batch)
-                tag = f"{model.name}__{method}__t{threads}"
-                with (args.out / f"{tag}.jsonl").open("w", encoding="utf-8") as f:
-                    for u, text in zip(utts, texts, strict=True):
-                        f.write(json.dumps({"utterance_id": u["utterance_id"], "duration_ms": u["duration_ms"],
-                                            "text": text}, ensure_ascii=False) + "\n")
-                words = sum(len(t.split()) for t in texts)
-                print(f"{tag}: RTF {elapsed / audio_s:.3f} ({elapsed:.1f} s for {audio_s:.0f} s), "
-                      f"{words / (audio_s / 60):.0f} words/min, empty {sum(not t.strip() for t in texts)}")
-
+    scores = args.hotwords_scores if args.hotwords else [0.0]
+    configs = [(m, d, t, h) for m in args.models for d in args.methods for t in args.threads for h in scores]
+    for model, method, threads, score in configs:
+        texts, elapsed = run(model, method, threads, utts, args.batch, args.hotwords, score)
+        tag = f"{model.name}__{method}__t{threads}" + (f"__hw{score}" if args.hotwords else "")
+        with (args.out / f"{tag}.jsonl").open("w", encoding="utf-8") as f:
+            for u, text in zip(utts, texts, strict=True):
+                f.write(json.dumps({"utterance_id": u["utterance_id"], "duration_ms": u["duration_ms"],
+                                    "text": text}, ensure_ascii=False) + "\n")
+        words = sum(len(t.split()) for t in texts)
+        print(f"{tag}: RTF {elapsed / audio_s:.3f} ({elapsed:.1f} s for {audio_s:.0f} s), "
+              f"{words / (audio_s / 60):.0f} words/min, empty {sum(not t.strip() for t in texts)}")
 
 if __name__ == "__main__":
     np.set_printoptions(precision=3)
