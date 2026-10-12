@@ -7,7 +7,8 @@
     uv run python scripts/kaggle_asr.py fetch       # transcripts -> data/transcripts/phowhisper/
 
 Only the 16 kHz audio and the VAD segment list leave the machine (no comments, video or viewer
-data), into a private dataset. The Kaggle API token stays in ~/.kaggle/kaggle.json.
+data), into a private dataset. The Kaggle API token (Settings > API > API Tokens) is read from
+KAGGLE_API_TOKEN in .env, like every other secret of the project.
 """
 
 import argparse
@@ -16,6 +17,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 EXPORT_DIR = Path("data/kaggle/asr_input")
@@ -26,7 +29,8 @@ KERNEL_SLUG = "liveclaim-phowhisper"
 
 
 def kaggle(*args: str, capture: bool = False) -> str:
-    cmd = ["uvx", "--from", "kaggle", "kaggle", *args]
+    load_dotenv(".env")  # KAGGLE_API_TOKEN, inherited by the CLI process
+    cmd = ["uvx", "--from", "kaggle>=2", "kaggle", *args]
     res = subprocess.run(cmd, check=True, text=True, capture_output=capture)
     return res.stdout if capture else ""
 
@@ -35,7 +39,7 @@ def username() -> str:
     for line in kaggle("config", "view", capture=True).splitlines():
         if line.strip().startswith("- username:"):
             return line.split(":", 1)[1].strip()
-    sys.exit("no Kaggle username configured (~/.kaggle/kaggle.json)")
+    sys.exit("no Kaggle credentials: add KAGGLE_API_TOKEN to .env")
 
 
 def export(sessions: list[str]) -> None:
