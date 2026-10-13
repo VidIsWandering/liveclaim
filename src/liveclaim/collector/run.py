@@ -217,16 +217,17 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
             await screen_pending([cfg.staging_dir], catalog)
         except Exception as exc:  # screening is advisory; never stop collecting over it
             log.warning("screening failed: %r", exc)
+        # Also while draining, so that sessions ending after --until are ready before the final wrapup.
+        if postprocess and (postprocessing is None or postprocessing.done()):
+            pending = next_unprocessed(cfg.staging_dir)
+            if pending is not None:
+                postprocessing = asyncio.create_task(postprocess_in_background(pending))
         if draining.is_set():
             if not running:
                 log.info("drained: no session running, exiting")
                 break
             await asyncio.wait([t for _, t in running.values()], timeout=10)
             continue
-        if postprocess and (postprocessing is None or postprocessing.done()):
-            pending = next_unprocessed(cfg.staging_dir)
-            if pending is not None:
-                postprocessing = asyncio.create_task(postprocess_in_background(pending))
         # Busy before the history: a session another watcher finalizes in between is then still busy.
         # The other way round it was neither busy nor counted today, and was started again (CH68, 13/10).
         busy = active_codes(cfg.staging_dir) | set(running)  # includes other watchers' sessions
