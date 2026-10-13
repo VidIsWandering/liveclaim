@@ -86,13 +86,13 @@ def next_unprocessed(staging_dir: Path) -> Path | None:
 
 @dataclass(frozen=True)
 class Limits:
-    max_parallel: int = 3
+    max_parallel: int = 6  # 6 used ~6.6 Mbit/s and little CPU on 13/10
     per_channel_total: int = 5
     per_channel_daily: int = 1  # sessions per day that every channel may get
     counted_min_seconds: int = 1200  # shorter sessions do not use up a channel's quota
     per_channel_daily_max: int = 2  # with repeats: only to fill idle slots, for under-recorded groups
     repeat_gap_s: int = 3 * 3600  # a repeat starts at least this long after the channel's last session
-    ahead_slots: int = 2  # slots that groups above the average recorded minutes may hold together
+    ahead_slots: int = 4  # slots that groups above the average recorded minutes may hold together (2 of 6 kept)
 
 
 def ahead_capped(group: str, busy_groups: list[str | None], recorded: Counter, limits: Limits) -> bool:

@@ -1,6 +1,6 @@
 """Operate an evening collection run (docs/07-van-hanh-thu-thap.md).
 
-    uv run python -m liveclaim.collector.ctl start [--until 01:00] [--pilot]
+    uv run python -m liveclaim.collector.ctl start [--until 01:00] [--max-parallel 6] [--ahead-slots 4] [--pilot]
     uv run python -m liveclaim.collector.ctl status
     uv run python -m liveclaim.collector.ctl stop [--now | --within MINUTES]
     uv run python -m liveclaim.collector.ctl wrapup [--keep-raw]
@@ -263,7 +263,8 @@ def cmd_status(cfg: CollectorConfig) -> None:
                 print(f"  {ln[:160]}")
 
 
-def cmd_start(cfg: CollectorConfig, until: str, pilot: bool, max_parallel: int = 4, handover: bool = False) -> None:
+def cmd_start(cfg: CollectorConfig, until: str, pilot: bool, max_parallel: int = Limits.max_parallel,
+              handover: bool = False, ahead_slots: int = Limits.ahead_slots) -> None:
     if find_processes("liveclaim.collector.run", "watch") and not handover:
         sys.exit("a watcher is already running; see `ctl status` (use --handover after `ctl stop` to overlap)")
     for mount, free, level in disk_report():
@@ -279,11 +280,12 @@ def cmd_start(cfg: CollectorConfig, until: str, pilot: bool, max_parallel: int =
     cfg.staging_dir.mkdir(parents=True, exist_ok=True)
     py = sys.executable
     watch_cmd = [py, "-m", "liveclaim.collector.run", "watch", str(SELECTED), "--until", until,
-                 "--max-parallel", str(max_parallel)]
+                 "--max-parallel", str(max_parallel), "--ahead-slots", str(ahead_slots)]
     watch_cmd += ["--pilot"] if pilot else []
-    # Hourly and slow: the observer only learns live schedules; TikTok degrades replies under load.
+    # Hourly and slow: the observer only learns live schedules; TikTok degrades replies under load
+    # (13/10: a pass at 3 s per lookup during a watcher poll failed 14 of the watcher's lookups).
     observe_cmd = [py, "-m", "liveclaim.collector.observe", str(CANDIDATES), "--out", str(OBSERVATIONS),
-                   "--interval", "3600", "--delay", "3", "--start-delay", "900", "--until", until]
+                   "--interval", "3600", "--delay", "6", "--start-delay", "900", "--until", until]
     for name, cmd in (("watch", watch_cmd), ("observe", observe_cmd)):
         if name == "observe" and find_processes("liveclaim.collector.observe"):
             print("observer already running; kept")
@@ -434,7 +436,10 @@ def main() -> None:
     s = sub.add_parser("start")
     s.add_argument("--until", default="01:00", help="HH:MM: no new sessions afterwards (default 01:00)")
     s.add_argument("--pilot", action="store_true")
-    s.add_argument("--max-parallel", type=int, default=4, help="sessions recorded at once (default 4)")
+    s.add_argument("--max-parallel", type=int, default=Limits.max_parallel,
+                   help=f"sessions recorded at once (default {Limits.max_parallel})")
+    s.add_argument("--ahead-slots", type=int, default=Limits.ahead_slots,
+                   help=f"slots over-recorded groups may hold together (default {Limits.ahead_slots})")
     s.add_argument("--handover", action="store_true",
                    help="start while a draining watcher finishes its sessions (no gap, no duplicates)")
     sub.add_parser("status")
@@ -450,7 +455,7 @@ def main() -> None:
     os.chdir(PROJECT_ROOT)  # paths (.env, data/, private/) are relative to the project root
     cfg = CollectorConfig.from_env()
     if args.cmd == "start":
-        cmd_start(cfg, args.until, args.pilot, args.max_parallel, args.handover)
+        cmd_start(cfg, args.until, args.pilot, args.max_parallel, args.handover, args.ahead_slots)
     elif args.cmd == "status":
         cmd_status(cfg)
     elif args.cmd == "stop":
