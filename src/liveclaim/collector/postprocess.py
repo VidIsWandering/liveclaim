@@ -85,7 +85,10 @@ def ffmpeg_command(src: Path, out: Path, part: int, threads: int) -> list[str]:
     return [
         "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-threads", str(threads), "-i", str(src),
         "-map", "0:a:0", "-vn", "-c:a", "copy", str(out / f"audio_{nn}.m4a"),
-        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", "-c:a", "flac", str(out / f"audio16k_{nn}.flac"),
+        # FLAC has no timestamps: fill dropouts in the stream with silence so that sample positions stay on
+        # the video timeline (without it, 13/10 CH40 drifted 31 s and utterance times shifted with it).
+        "-map", "0:a:0", "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", str(SAMPLE_RATE),
+        "-sample_fmt", "s16", "-c:a", "flac", str(out / f"audio16k_{nn}.flac"),
         "-map", "0:v:0", "-an", "-vf", f"fps=1/{KEYFRAME_INTERVAL_S},scale=540:-2", "-q:v", "4",
         str(out / "keyframes" / f"{nn}_%05d.jpg"),
         "-map", "0:v:0", "-map", "0:a:0", "-vf", "scale=480:-2,fps=10", "-c:v", "libx264", "-preset", "veryfast",
