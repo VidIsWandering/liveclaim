@@ -92,6 +92,18 @@ class Limits:
     counted_min_seconds: int = 1200  # shorter sessions do not use up a channel's quota
     per_channel_daily_max: int = 2  # with repeats: only to fill idle slots, for under-recorded groups
     repeat_gap_s: int = 3 * 3600  # a repeat starts at least this long after the channel's last session
+    ahead_slots: int = 2  # slots that groups above the average recorded minutes may hold together
+
+
+def ahead_capped(group: str, busy_groups: list[str | None], recorded: Counter, limits: Limits) -> bool:
+    """Is `group` more than 10% above the average recorded minutes while such groups already hold
+    `ahead_slots` slots (agreed 2026-10-13)? Keeps the other slots for under-recorded groups: on
+    12/10 official channels filled 3 of 4 slots and a KOC that went live waited half an hour. The
+    cost is a kept slot sitting idle while only over-recorded groups are live; the margin lifts the
+    cap once the groups are close to even."""
+    average = sum(recorded[g] for g in GROUPS) / len(GROUPS)
+    ahead = {g for g in GROUPS if recorded[g] > 1.1 * average}
+    return group in ahead and sum(g in ahead for g in busy_groups) >= limits.ahead_slots
 
 
 def repeat_allowed(group: str, today_count: int, total_count: int, last_start_ms: int | None,
@@ -192,6 +204,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
             draining.set()
         candidates = load_candidates(selected)  # re-read so the list can be edited while running
         codes = {c.username: registry.code_for(c.username, c.group) for c in candidates}  # file order
+        group_of = {codes[c.username]: c.group for c in candidates}
         for code, (_, task) in list(running.items()):
             if task.done():
                 running.pop(code)
@@ -238,6 +251,9 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 code = codes[c.username]
                 if code in busy:
                     tally["recording"] += 1
+                    continue
+                if ahead_capped(c.group, [group_of.get(b) for b in busy], recorded, limits):
+                    tally["group at slot cap"] += 1
                     continue
                 if retry_after.get(code, 0) > time.monotonic() or total[code] >= limits.per_channel_total:
                     tally["quota/retry"] += 1
@@ -325,6 +341,8 @@ def main() -> None:
     w.add_argument("--per-channel-daily-max", type=int, default=Limits.per_channel_daily_max,
                    help="sessions per channel per day including same-day repeats (1 disables repeats)")
     w.add_argument("--repeat-gap-hours", type=float, default=Limits.repeat_gap_s / 3600)
+    w.add_argument("--ahead-slots", type=int, default=Limits.ahead_slots,
+                   help="slots that groups above the average recorded minutes may hold together")
     w.add_argument("--poll", type=int, default=180, help="seconds between live checks")
     w.add_argument("--no-postprocess", action="store_true", help="do not post-process finished sessions")
     w.add_argument("--until", help="HH:MM local time: start nothing new afterwards, exit when sessions finish")
@@ -349,7 +367,7 @@ def main() -> None:
     else:
         limits = Limits(args.max_parallel, args.per_channel_total, args.per_channel_daily,
                         per_channel_daily_max=args.per_channel_daily_max,
-                        repeat_gap_s=int(args.repeat_gap_hours * 3600))
+                        repeat_gap_s=int(args.repeat_gap_hours * 3600), ahead_slots=args.ahead_slots)
         until = next_clock_time(args.until) if args.until else None
         asyncio.run(watch(cfg, args.selected, limits, args.minutes, args.poll, args.pilot,
                           postprocess=not args.no_postprocess, until=until))

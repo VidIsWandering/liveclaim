@@ -46,3 +46,18 @@ def test_same_day_repeats_only_for_under_recorded_groups_after_a_gap():
     assert not repeat_allowed("seller", 0, 0, None, recorded, limits, now)  # not a repeat: first pass
     assert not repeat_allowed("seller", 2, 2, four_h_ago, recorded, limits, now)  # daily max reached
     assert not repeat_allowed("seller", 1, 5, four_h_ago, recorded, limits, now)  # channel total reached
+
+
+def test_groups_above_average_share_a_slot_cap():
+    from collections import Counter
+
+    from liveclaim.collector.run import Limits, ahead_capped
+
+    limits = Limits(max_parallel=4, ahead_slots=2)
+    recorded = Counter({"official": 1370, "koc": 680, "seller": 445})  # minutes; average 832
+    assert not ahead_capped("official", ["official", "koc"], recorded, limits)
+    assert ahead_capped("official", ["official", "official"], recorded, limits)
+    assert not ahead_capped("koc", ["official", "official", "seller"], recorded, limits)  # under-recorded group
+    assert not ahead_capped("official", ["official", None], recorded, limits)  # session of a channel not listed
+    near_even = Counter({"official": 650, "koc": 600, "seller": 580})  # average 610
+    assert not ahead_capped("official", ["official"] * 3, near_even, limits)  # within 10% of average: no cap
