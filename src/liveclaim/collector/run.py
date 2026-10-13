@@ -227,6 +227,9 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
             pending = next_unprocessed(cfg.staging_dir)
             if pending is not None:
                 postprocessing = asyncio.create_task(postprocess_in_background(pending))
+        # Busy before the history: a session another watcher finalizes in between is then still busy.
+        # The other way round it was neither busy nor counted today, and was started again (CH68, 13/10).
+        busy = active_codes(cfg.staging_dir) | set(running)  # includes other watchers' sessions
         shares = channel_shares(roots, limits.counted_min_seconds)
         total, today = session_history(roots, limits.counted_min_seconds)
         recorded = group_minutes(roots)
@@ -242,7 +245,6 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         poll_no += 1
         tally: Counter = Counter()
         tally["done today"] = len(candidates) - len(firsts) - len(repeats)
-        busy = active_codes(cfg.staging_dir) | set(running)  # includes other watchers' sessions
         try:
             for c, is_repeat in [(c, False) for c in firsts] + [(c, True) for c in repeats]:
                 if stopping.is_set() or draining.is_set() or len(busy) >= limits.max_parallel:
