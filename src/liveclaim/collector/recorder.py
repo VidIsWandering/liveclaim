@@ -43,6 +43,10 @@ MANIFEST_SCHEMA = 1
 RECORDING_FILE = "recording.json"  # written at start: lets status/recovery know group and deadline
 PREFERRED_QUALITIES = ("hd", "sd", "ld", "origin")  # only "hd" (720p) was offered in Oct 2026 probes
 ROOM_FIELDS = ("title", "has_commerce_goods", "user_count", "like_count", "start_time", "create_time")
+# A stream that arrives slower than real time leaves the video behind the wall clock that events are
+# stamped with (14/10: up to 2 min after an hour). Past this lag the part is ended and the stream
+# reopened at the live edge; each part is anchored at its wall-clock start, so alignment is restored.
+LAG_RESYNC_S = 20.0
 
 
 class ArchivingClient(TikTokLiveClient):
@@ -67,6 +71,28 @@ class VideoPart:
     started_ms: int
     ended_ms: int | None = None
     exit_code: int | None = None
+    lag_resync_s: float | None = None  # set when the part was ended because the video fell behind
+
+
+async def watch_progress(proc: asyncio.subprocess.Process, part: VideoPart, log: logging.Logger,
+                         limit_s: float = LAG_RESYNC_S) -> None:
+    """Drain ffmpeg's `-progress pipe:1` output (an undrained pipe would stall ffmpeg) and terminate
+    the process once the copied media is more than `limit_s` behind the wall clock since the part
+    started."""
+    async for raw in proc.stdout:
+        key, _, value = raw.decode(errors="replace").strip().partition("=")
+        if key != "out_time_us" or part.lag_resync_s is not None:
+            continue
+        try:
+            media_s = int(value) / 1e6
+        except ValueError:  # N/A before the first packet
+            continue
+        lag = time.time() - part.started_ms / 1000 - media_s
+        if lag > limit_s:
+            part.lag_resync_s = round(lag, 1)
+            log.info("video part %s is %.0f s behind the live stream; reopening it", part.file, lag)
+            with contextlib.suppress(ProcessLookupError):
+                proc.terminate()
 
 
 @dataclass
@@ -261,30 +287,37 @@ class SessionRecorder:
             part = VideoPart(file=f"video_{len(st.video_parts):02d}.flv", started_ms=int(time.time() * 1000))
             st.video_parts.append(part)
             cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "warning", "-y",
+                   "-progress", "pipe:1", "-stats_period", "5",
                    "-rw_timeout", "20000000", "-i", url, "-t", f"{max(st.remaining(), 1):.0f}",
                    "-c", "copy", "-f", "flv", str(out / part.file)]
             with (out / "ffmpeg.log").open("a", encoding="utf-8") as ff_log:
                 ff_log.write(f"--- {part.file} {_utc(part.started_ms)}\n")
                 ff_log.flush()
-                proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL, stderr=ff_log)
+                proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=ff_log)
+                progress = asyncio.ensure_future(watch_progress(proc, part, self.log))
                 stop_waiters = [asyncio.ensure_future(e.wait()) for e in (st.live_ended, st.stop_requested)]
                 proc_wait = asyncio.ensure_future(proc.wait())
-                await asyncio.wait([proc_wait, *stop_waiters], return_when=asyncio.FIRST_COMPLETED)
+                # -t counts media time, so a lagging stream would run past the deadline: also stop on the wall clock.
+                await asyncio.wait([proc_wait, *stop_waiters], timeout=max(st.remaining(), 0) + 5,
+                                   return_when=asyncio.FIRST_COMPLETED)
                 for w in stop_waiters:
                     w.cancel()
-                if proc.returncode is None:  # stop requested: let ffmpeg close the file cleanly
+                if proc.returncode is None:  # stop requested or deadline: let ffmpeg close the file cleanly
                     proc.terminate()
                     try:  # longer than -rw_timeout: ffmpeg may be blocked on a dead network read
                         await asyncio.wait_for(proc.wait(), 30)
                     except TimeoutError:
                         proc.kill()
                         await proc.wait()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(progress, 5)  # ends at EOF of ffmpeg's stdout
             part.ended_ms, part.exit_code = int(time.time() * 1000), proc.returncode
             # ffmpeg's -t counts media time, which can run slightly ahead of the wall clock.
             if st.done() or st.remaining() < 15:
                 break
-            # Stream dropped before the deadline: is the live still on? Refresh the signed URL.
-            self.log.info("video part %s ended early (exit %s)", part.file, proc.returncode)
+            # Stream dropped or fell behind before the deadline: is the live still on? Refresh the signed URL.
+            if part.lag_resync_s is None:
+                self.log.info("video part %s ended early (exit %s)", part.file, proc.returncode)
             web = TikTokWebClient()
             try:
                 status = await fetch_room_status(web, self.username)

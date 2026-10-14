@@ -39,6 +39,11 @@ def audit_session(d: Path) -> tuple[dict, list[str]]:
     gaps = [(b["started_ms"] - (a["started_ms"] + a["duration_s"] * 1000)) / 1000 for a, b in pairwise(parts)]
     if any(g > 30 for g in gaps):
         flags.append(f"gaps between video parts: {[round(g) for g in gaps if g > 30]} s")
+    # Media time lost against the wall clock (stream arriving slower than real time, 10/10 and 14/10):
+    # utterances and keyframes then sit that much earlier than the events around them.
+    lag = (m["started_ms"] + dur_s * 1000 - parts[0]["started_ms"]) / 1000 - video_s - sum(max(g, 0) for g in gaps)
+    if lag > 30:
+        flags.append(f"video {lag:.0f} s behind the wall clock (media and events drift apart)")
 
     row = {"session": m["session_id"], "group": m["group"], "min": round(dur_s / 60), "end": m["end_reason"],
            "parts": len(parts)}
