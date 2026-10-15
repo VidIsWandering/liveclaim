@@ -41,8 +41,9 @@ def audit_session(d: Path) -> tuple[dict, list[str]]:
         flags.append(f"gaps between video parts: {[round(g) for g in gaps if g > 30]} s")
     # Media time lost against the wall clock while a part was recording (stream arriving slower than
     # real time): utterances and keyframes then sit that much earlier than the events around them.
-    # Measured per part, not against duration_s, which also counts closing the websocket after the video.
-    lag = sum((p["ended_ms"] - p["started_ms"]) / 1000 - p["duration_s"] for p in parts if p.get("ended_ms"))
+    # Measured per part, not against duration_s, which also counts closing the websocket after the video;
+    # the worst part counts, since every part is anchored at its own wall-clock start.
+    lag = max(((p["ended_ms"] - p["started_ms"]) / 1000 - p["duration_s"] for p in parts if p.get("ended_ms")), default=0)
     if lag > 30:
         flags.append(f"video {lag:.0f} s behind the wall clock (media and events drift apart)")
 
