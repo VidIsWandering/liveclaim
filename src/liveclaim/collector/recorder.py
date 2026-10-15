@@ -74,6 +74,20 @@ class VideoPart:
     lag_resync_s: float | None = None  # set when the part was ended because the video fell behind
 
 
+WALL_SLICE_S = 15.0
+
+
+async def wait_wall(aws: list, deadline: float) -> None:
+    """Wait until one of `aws` is done or the wall clock reaches `deadline` (epoch seconds). asyncio's
+    timers run on time.monotonic(), which in WSL2 runs slow against the wall clock (2.4% on 10/10,
+    10.6% over 30 s on 15/10): one timeout of an hour fired 1-2 min late, so the websocket stayed open
+    past the session's end. Short slices re-read the wall clock."""
+    while (left := deadline - time.time()) > 0:
+        done, _ = await asyncio.wait(aws, timeout=min(left, WALL_SLICE_S), return_when=asyncio.FIRST_COMPLETED)
+        if done:
+            return
+
+
 async def bounded(aw, seconds: float) -> bool:
     """Await `aw` for at most `seconds`; True if it finished (its exception is raised). Past the limit it
     is cancelled and False returned at once: asyncio.wait_for would also wait for the cancelled call to
@@ -114,7 +128,7 @@ async def watch_progress(proc: asyncio.subprocess.Process, part: VideoPart, log:
 class SessionState:
     session_id: str
     started_ms: int
-    deadline: float  # epoch seconds. Wall clock on purpose: in WSL2 time.monotonic() ran 2.4% slow
+    deadline: float  # epoch seconds. Wall clock on purpose: in WSL2 time.monotonic() runs slow (see wait_wall)
     stop_requested: asyncio.Event
     live_ended: asyncio.Event = field(default_factory=asyncio.Event)
     event_counts: Counter = field(default_factory=Counter)
@@ -266,8 +280,7 @@ class SessionRecorder:
                 st.ws_connects += 1
                 backoff = 2.0
                 stop_waiters = [asyncio.ensure_future(e.wait()) for e in (st.live_ended, st.stop_requested)]
-                await asyncio.wait([task, *stop_waiters], timeout=max(st.remaining(), 0),
-                                   return_when=asyncio.FIRST_COMPLETED)
+                await wait_wall([task, *stop_waiters], st.deadline)
                 for w in stop_waiters:
                     w.cancel()
             except Exception as exc:
@@ -320,8 +333,7 @@ class SessionRecorder:
                 stop_waiters = [asyncio.ensure_future(e.wait()) for e in (st.live_ended, st.stop_requested)]
                 proc_wait = asyncio.ensure_future(proc.wait())
                 # -t counts media time, so a lagging stream would run past the deadline: also stop on the wall clock.
-                await asyncio.wait([proc_wait, *stop_waiters], timeout=max(st.remaining(), 0) + 5,
-                                   return_when=asyncio.FIRST_COMPLETED)
+                await wait_wall([proc_wait, *stop_waiters], st.deadline + 5)
                 for w in stop_waiters:
                     w.cancel()
                 if proc.returncode is None:  # stop requested or deadline: let ffmpeg close the file cleanly

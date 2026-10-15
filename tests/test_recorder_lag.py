@@ -59,3 +59,18 @@ def test_bounded_does_not_wait_for_a_slow_unwind():
 
     finished, took, quick_finished = asyncio.run(main())
     assert not finished and took < 0.5 and quick_finished
+
+
+def test_wait_wall_returns_on_completion_or_at_the_wall_deadline():
+    from liveclaim.collector.recorder import wait_wall
+
+    async def main():
+        t = time.monotonic()
+        await wait_wall([asyncio.ensure_future(asyncio.sleep(5))], time.time() + 0.3)
+        at_deadline = time.monotonic() - t
+        t = time.monotonic()
+        await wait_wall([asyncio.ensure_future(asyncio.sleep(0.1))], time.time() + 5)
+        return at_deadline, time.monotonic() - t
+
+    at_deadline, on_completion = asyncio.run(main())
+    assert 0.25 < at_deadline < 1 and on_completion < 0.5
