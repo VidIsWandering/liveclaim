@@ -1,6 +1,6 @@
 """Run PhoWhisper-large transcription of recorded sessions on Kaggle (free GPU).
 
-    uv run python scripts/kaggle_asr.py export      # copy audio16k + utterances of archived sessions
+    uv run python scripts/kaggle_asr.py export      # stage audio16k + utterances of untranscribed sessions
     uv run python scripts/kaggle_asr.py upload      # private Kaggle dataset (create, then new versions)
     uv run python scripts/kaggle_asr.py push        # start the kernel kaggle/phowhisper/transcribe.py
     uv run python scripts/kaggle_asr.py status
@@ -43,8 +43,17 @@ def username() -> str:
 
 
 def export(sessions: list[str]) -> None:
+    """Stage the given sessions, else every archived session without a transcript yet. Other sessions
+    are removed from the staging copy, so a new dataset version only carries what is left to do."""
     EXPORT_DIR.mkdir(parents=True, exist_ok=True)
-    dirs = [ARCHIVE / s for s in sessions] if sessions else sorted(p.parent for p in ARCHIVE.glob("*/utterances.jsonl"))
+    if sessions:
+        dirs = [ARCHIVE / s for s in sessions]
+    else:
+        dirs = sorted(p.parent for p in ARCHIVE.glob("*/utterances.jsonl")
+                      if not (OUT_DIR / f"{p.parent.name}.jsonl").exists())
+    for old in EXPORT_DIR.iterdir():
+        if old.is_dir() and old.name not in {d.name for d in dirs}:
+            shutil.rmtree(old)  # a copy; the archive keeps the original
     total = 0
     for d in dirs:
         dest = EXPORT_DIR / d.name
