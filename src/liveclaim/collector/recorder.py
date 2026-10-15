@@ -74,6 +74,21 @@ class VideoPart:
     lag_resync_s: float | None = None  # set when the part was ended because the video fell behind
 
 
+async def bounded(aw, seconds: float) -> bool:
+    """Await `aw` for at most `seconds`; True if it finished (its exception is raised). Past the limit it
+    is cancelled and False returned at once: asyncio.wait_for would also wait for the cancelled call to
+    unwind, which is how sessions on 14/10 were finalized up to 2 min after their deadline."""
+    fut = asyncio.ensure_future(aw)
+    done, _ = await asyncio.wait({fut}, timeout=seconds)
+    if fut in done:
+        if not fut.cancelled() and fut.exception() is not None:
+            raise fut.exception()
+        return True
+    fut.cancel()
+    fut.add_done_callback(lambda f: f.cancelled() or f.exception())  # retrieved: no "never retrieved" warning
+    return False
+
+
 async def watch_progress(proc: asyncio.subprocess.Process, part: VideoPart, log: logging.Logger,
                          limit_s: float = LAG_RESYNC_S) -> None:
     """Drain ffmpeg's `-progress pipe:1` output (an undrained pipe would stall ffmpeg) and terminate
@@ -235,6 +250,8 @@ class SessionRecorder:
         st = self.state
 
         def sink(method: str, payload: bytes) -> None:
+            if events_file.closed:  # a websocket left to unwind in the background after the session ended
+                return
             rec = decode_message(method, payload, self.anon)
             st.event_counts[method] += 1
             events_file.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -265,19 +282,24 @@ class SessionRecorder:
 
     async def _close_client(self, client: ArchivingClient, task: asyncio.Task | None) -> None:
         """Disconnect, but never hang: TikTokLive's disconnect() waits forever on its websocket task
-        when called while the connection is still being established."""
+        when called while the connection is still being established. Each step waits a bounded time
+        and an overrunning step is left to unwind in the background (see `bounded`)."""
+        started = time.monotonic()
         try:
             # Not close_client=True: TikTokLiveClient.close() calls run_until_complete() on the running
             # loop, which would cancel every task in it (all other recordings) if it did not raise.
-            await asyncio.wait_for(client.disconnect(), timeout=10)
-        except (TimeoutError, Exception) as exc:
-            self.log.warning("websocket did not close cleanly (%r); cancelling it", exc)
+            if not await bounded(client.disconnect(), 10):
+                self.log.warning("websocket disconnect took over 10 s; left to finish in the background")
+        except Exception as exc:
+            self.log.warning("websocket did not close cleanly (%r)", exc)
         if task is not None and not task.done():
             task.cancel()
-            with contextlib.suppress(BaseException):
-                await asyncio.wait_for(task, timeout=5)
+            if not await bounded(task, 5):
+                self.log.warning("websocket task still unwinding after 5 s; left in the background")
         with contextlib.suppress(Exception):
-            await client.web.close()
+            await bounded(client.web.close(), 5)
+        if time.monotonic() - started > 20:
+            self.log.warning("closing the websocket took %.0f s", time.monotonic() - started)
 
     async def _record_video(self, out: Path, flv_url: str | None) -> None:
         st = self.state

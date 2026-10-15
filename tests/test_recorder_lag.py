@@ -36,3 +36,26 @@ def test_part_behind_the_wall_clock_is_ended_once():
 def test_part_in_step_with_the_wall_clock_is_left_alone():
     proc, part = watch(["out_time_us=95000000", "out_time_ms=95000000", "progress=continue"], 100)
     assert proc.terminated == 0 and part.lag_resync_s is None
+
+
+def test_bounded_does_not_wait_for_a_slow_unwind():
+    from liveclaim.collector.recorder import bounded
+
+    async def stubborn():
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            await asyncio.sleep(1)  # a slow close handshake while being cancelled
+            raise
+
+    async def quick():
+        return 1
+
+    async def main():
+        t = time.monotonic()
+        finished = await bounded(stubborn(), 0.2)
+        took = time.monotonic() - t
+        return finished, took, await bounded(quick(), 1)
+
+    finished, took, quick_finished = asyncio.run(main())
+    assert not finished and took < 0.5 and quick_finished
