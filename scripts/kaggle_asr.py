@@ -104,6 +104,12 @@ def main() -> None:
     else:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         kaggle("kernels", "output", f"{username()}/{KERNEL_SLUG}", "-p", str(OUT_DIR))
+        nested = OUT_DIR / "transcripts"  # the CLI keeps the kernel's output folder (seen on 15/10)
+        if nested.is_dir():
+            for f in nested.glob("*.jsonl"):
+                f.replace(OUT_DIR / f.name)
+            if not any(nested.iterdir()):
+                nested.rmdir()
 
 
 if __name__ == "__main__":
