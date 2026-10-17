@@ -61,3 +61,17 @@ def test_groups_above_average_share_a_slot_cap():
     assert not ahead_capped("official", ["official", None], recorded, limits)  # session of a channel not listed
     near_even = Counter({"official": 650, "koc": 600, "seller": 580})  # average 610
     assert not ahead_capped("official", ["official"] * 3, near_even, limits)  # within 10% of average: no cap
+
+
+def test_official_channels_stop_at_three_sessions():
+    from collections import Counter
+
+    from liveclaim.collector.run import Limits, repeat_allowed
+
+    limits = Limits()
+    assert limits.total_cap("official") == 3 and limits.total_cap("koc") == 5 and limits.total_cap("seller") == 5
+    assert Limits(group_totals=()).total_cap("official") == 5
+    recorded = Counter({"official": 900, "koc": 180, "seller": 120})
+    now, gap = 10 * 3600 * 1000, 4 * 3600 * 1000
+    assert repeat_allowed("seller", 1, 4, now - gap, recorded, limits, now)  # 4 < 5
+    assert not repeat_allowed("seller", 1, 5, now - gap, recorded, limits, now)

@@ -93,6 +93,12 @@ class Limits:
     per_channel_daily_max: int = 2  # with repeats: only to fill idle slots, for under-recorded groups
     repeat_gap_s: int = 3 * 3600  # a repeat starts at least this long after the channel's last session
     ahead_slots: int = 4  # slots that groups above the average recorded minutes may hold together (2 of 6 kept)
+    # Per-group cap on a channel's counted sessions, below per_channel_total: by 17/10 official had 11 of 13
+    # channels with 3 sessions, so only official channels short of 3 are still recorded (agreed 17/10).
+    group_totals: tuple[tuple[str, int], ...] = (("official", 3),)
+
+    def total_cap(self, group: str) -> int:
+        return dict(self.group_totals).get(group, self.per_channel_total)
 
 
 def ahead_capped(group: str, busy_groups: list[str | None], recorded: Counter, limits: Limits) -> bool:
@@ -114,7 +120,7 @@ def repeat_allowed(group: str, today_count: int, total_count: int, last_start_ms
     tried after every channel not yet recorded today, so they only fill otherwise idle slots."""
     if not limits.per_channel_daily <= today_count < limits.per_channel_daily_max:
         return False
-    if total_count >= limits.per_channel_total or last_start_ms is None:
+    if total_count >= limits.total_cap(group) or last_start_ms is None:
         return False
     if now_ms - last_start_ms < limits.repeat_gap_s * 1000:
         return False
@@ -258,7 +264,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 if ahead_capped(c.group, [group_of.get(b) for b in busy], recorded, limits):
                     tally["group at slot cap"] += 1
                     continue
-                if retry_after.get(code, 0) > time.monotonic() or total[code] >= limits.per_channel_total:
+                if retry_after.get(code, 0) > time.monotonic() or total[code] >= limits.total_cap(c.group):
                     tally["quota/retry"] += 1
                     continue
                 if is_off_domain(shares.get(code, [])):
@@ -340,6 +346,8 @@ def main() -> None:
     w.add_argument("selected", type=Path)
     w.add_argument("--max-parallel", type=int, default=Limits.max_parallel)
     w.add_argument("--per-channel-total", type=int, default=Limits.per_channel_total)
+    w.add_argument("--group-total", action="append", metavar="GROUP=N",
+                   help="per-group cap on a channel's sessions (default official=3); repeatable")
     w.add_argument("--per-channel-daily", type=int, default=Limits.per_channel_daily)
     w.add_argument("--per-channel-daily-max", type=int, default=Limits.per_channel_daily_max,
                    help="sessions per channel per day including same-day repeats (1 disables repeats)")
@@ -368,9 +376,12 @@ def main() -> None:
     if args.cmd == "record":
         asyncio.run(record_one(cfg, args.username.lstrip("@"), args.group, args.minutes, args.pilot))
     else:
+        group_totals = tuple((g, int(n)) for g, _, n in (x.partition("=") for x in args.group_total)) \
+            if args.group_total else Limits.group_totals
         limits = Limits(args.max_parallel, args.per_channel_total, args.per_channel_daily,
                         per_channel_daily_max=args.per_channel_daily_max,
-                        repeat_gap_s=int(args.repeat_gap_hours * 3600), ahead_slots=args.ahead_slots)
+                        repeat_gap_s=int(args.repeat_gap_hours * 3600), ahead_slots=args.ahead_slots,
+                        group_totals=group_totals)
         until = next_clock_time(args.until) if args.until else None
         asyncio.run(watch(cfg, args.selected, limits, args.minutes, args.poll, args.pilot,
                           postprocess=not args.no_postprocess, until=until))
