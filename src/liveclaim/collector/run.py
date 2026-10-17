@@ -149,6 +149,27 @@ def group_minutes(roots: list[Path]) -> Counter:
     return minutes
 
 
+def recent_viewers(observations: Path, max_age_s: int = 2700, tail_bytes: int = 600_000) -> dict[str, int]:
+    """Viewer counts of channels the observer (or a manual check) saw live in the last `max_age_s`,
+    so a freshly started watcher can rank live channels before its own lookups."""
+    if not observations.exists():
+        return {}
+    with observations.open("rb") as f:
+        start = max(0, f.seek(0, 2) - tail_bytes)
+        f.seek(start)
+        lines = f.read().decode("utf-8", errors="replace").splitlines()[1 if start else 0:]  # skip a cut line
+    now, seen = time.time(), {}
+    for line in lines:
+        try:
+            r = json.loads(line)
+            age = now - datetime.fromisoformat(r["observed_at"]).timestamp()
+        except (ValueError, KeyError, TypeError):
+            continue
+        if age <= max_age_s:
+            seen[r["username"]] = (r.get("viewers") or 0) if r.get("live") else 0
+    return seen
+
+
 def last_session_start(roots: list[Path], counted_min_seconds: int) -> dict[str, int]:
     """Start time (epoch ms) of each channel's latest counted session."""
     last: dict[str, int] = {}
@@ -189,6 +210,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
     catalog = ProductCatalog(cfg.catalog_path)
     off_domain_logged: set[str] = set()
     running: dict[str, tuple[SessionRecorder, asyncio.Task]] = {}
+    viewers = recent_viewers(cfg.channels_dir / "observations.jsonl")  # username -> viewers when last seen live
     retry_after: dict[str, float] = {}  # code -> monotonic time; channels found unrecordable
     postprocessing: asyncio.Task | None = None
     pace = 1.0  # multiplier on the delay between status lookups; doubles while TikTok degrades replies
@@ -243,7 +265,9 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
         last_start = last_session_start(roots, limits.counted_min_seconds)
         now_ms = int(time.time() * 1000)
         random.shuffle(candidates)
-        candidates.sort(key=lambda c: recorded[c.group])  # least-recorded group first; stable sort keeps shuffle
+        # Least-recorded group first; within a group, channels last seen live with more viewers first (more
+        # comments, usually steadier hosts); ties keep the shuffle. 17/10: 22 live channels for 5 slots.
+        candidates.sort(key=lambda c: (recorded[c.group], -viewers.get(c.username, 0)))
         firsts = [c for c in candidates if today[codes[c.username]] < limits.per_channel_daily]
         repeats = [c for c in candidates
                    if repeat_allowed(c.group, today[codes[c.username]], total[codes[c.username]],
@@ -281,6 +305,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                 await asyncio.sleep(pace * (LOOKUP_DELAY_S + random.random()))
                 if not status.live:
                     tally["offline" if status.exists else "lookup failed"] += 1
+                    viewers.pop(c.username, None)
                     if status.exists:  # check long-offline channels less often: every 1, 2, 3, then 4 polls
                         offline_streak[code] += 1
                         next_check[code] = poll_no + min(offline_streak[code], OFFLINE_BACKOFF_MAX_POLLS)
@@ -288,6 +313,7 @@ async def watch(cfg: CollectorConfig, selected: Path, limits: Limits, minutes: i
                         log.info("lookup failed for %s: %s", code, status.error or "reply without user data")
                     continue
                 offline_streak[code] = 0
+                viewers[c.username] = status.viewers or 0
                 if not status.variants:  # login wall on this session (it varies per live), or degraded reply
                     tally["live, no stream data"] += 1
                     log.info("%s is live but the API returned no stream data; retry in 30 min", code)

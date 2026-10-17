@@ -75,3 +75,22 @@ def test_official_channels_stop_at_three_sessions():
     now, gap = 10 * 3600 * 1000, 4 * 3600 * 1000
     assert repeat_allowed("seller", 1, 4, now - gap, recorded, limits, now)  # 4 < 5
     assert not repeat_allowed("seller", 1, 5, now - gap, recorded, limits, now)
+
+
+def test_recent_viewers_keeps_fresh_live_observations(tmp_path):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from liveclaim.collector.run import recent_viewers
+
+    now = datetime.now(UTC)
+    rows = [
+        {"observed_at": (now - timedelta(hours=2)).isoformat(), "username": "old", "live": True, "viewers": 900},
+        {"observed_at": (now - timedelta(minutes=5)).isoformat(), "username": "busy", "live": True, "viewers": 260},
+        {"observed_at": (now - timedelta(minutes=5)).isoformat(), "username": "quiet", "live": True, "viewers": None},
+        {"observed_at": (now - timedelta(minutes=5)).isoformat(), "username": "off", "live": False, "viewers": 50},
+    ]
+    obs = tmp_path / "observations.jsonl"
+    obs.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert recent_viewers(obs) == {"busy": 260, "quiet": 0, "off": 0}
+    assert recent_viewers(tmp_path / "missing.jsonl") == {}
