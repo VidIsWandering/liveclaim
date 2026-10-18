@@ -59,6 +59,7 @@ RULES: tuple[Rule, ...] = (
          (rf"(?:đặc trị|điều trị|chữa|trị)\s+(?:dứt điểm\s+|tận gốc\s+|hết\s+|khỏi\s+)?(?:các loại\s+|vết\s+)?{SKIN}",
           rf"{SKIN}(?:\s+\w+){{0,3}}\s+(?:dứt điểm|tận gốc|khỏi hẳn|hết hẳn)",
           r"diệt (?:nấm|virus|vi rút)", r"giảm dị ứng", r"tác dụng tê", r"giảm sưng", r"phù nề",
+          r"(?:giảm|kháng|chống|tiêu) viêm",  # "hỗ trợ giảm viêm mụn" too: guideline v2, Q7
           r"(?:là|như|thay(?: thế)?(?: được)?(?: cho)?) (?:thuốc|kháng sinh)\b")),
     Rule("R02", VI_PHAM, "CONG_DUNG", "TT 06/2011 Phụ lục 03-MP; NĐ 342/2025 Điều 4 khoản 2",
          (r"vĩnh viễn", r"tái tạo cấu trúc", r"đảo ngược (?:quá trình )?lão hóa", r"xóa (?:sạch )?sẹo",

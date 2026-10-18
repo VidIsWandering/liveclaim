@@ -254,9 +254,10 @@ document.getElementById("copy").onclick = async () => {{
   document.querySelectorAll(".dec").forEach(d => {{
     const s = state[d.dataset.id] || {{}};
     if (s.v === "ok") ok++;
-    else if (s.v || s.note) lines.push(`${{d.dataset.id}}: ${{s.v === "fix" ? "CẦN SỬA" : s.v === "unsure" ? "PHÂN VÂN" : "chưa chọn"}}${{s.note ? " — " + s.note : ""}}`);
+    else lines.push(`${{d.dataset.id}}: ${{s.v === "fix" ? "CẦN SỬA" : s.v === "unsure" ? "PHÂN VÂN" : "chưa chọn"}}${{s.note ? " — " + s.note : ""}}`);
   }});
-  const text = `Phản hồi vòng thử: đồng ý ${{ok}} span.\\n` + (lines.join("\\n") || "Không có span cần sửa.");
+  const total = document.querySelectorAll(".dec").length;
+  const text = `Phản hồi vòng thử: đồng ý ${{ok}}/${{total}} span.\\n` + (lines.join("\\n") || "Không có span cần sửa.");
   document.getElementById("out").value = text;
   try {{ await navigator.clipboard.writeText(text); document.getElementById("copy").textContent = "Đã sao chép"; }}
   catch (e) {{ document.getElementById("out").select(); }}
