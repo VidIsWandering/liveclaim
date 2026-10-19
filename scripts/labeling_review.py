@@ -1,6 +1,7 @@
 """Build a local HTML page to review labels proposed for a set of labeling windows.
 
     uv run python scripts/labeling_review.py data/labeling/pilot
+    uv run python scripts/labeling_review.py data/labeling/main/b00 [--review all|selective]
 
 Reads <dir>/windows.json (window text, as pushed to Label Studio) and <dir>/claude_labels.json
 (spans with aspect, risk, rules, product, flags, reason and references; skip codes for the other
@@ -8,13 +9,22 @@ utterances; product segments), and writes <dir>/review.html: every utterance wit
 highlighted, the reason for each decision, review controls (kept in the browser), and an appendix
 quoting the guideline sections, the rule table and the legal provisions the rules rest on, read
 from docs/ and legal/text/. The page quotes collected speech, so it stays under data/ (not committed).
+
+The labels are checked first (coverage, exact span text, known codes, segments covering the window);
+problems are printed and listed at the top of the page. In selective review (the default for a batch
+of train windows, agreed on 19/10/2026) the spans to review are those flagged UNSURE, the VI_PHAM
+spans, the spans where the rule engine disagrees, skipped utterances where the rule engine finds a
+cue, and a fixed 20% sample of the other spans that measures how often the rest is wrong.
 """
 
 import argparse
 import html
 import json
 import re
+import zlib
 from pathlib import Path
+
+from liveclaim.rules.engine import match
 
 GUIDELINE = Path("docs/annotation-guideline.md")
 DATA_DOC = Path("docs/02-du-lieu.md")
@@ -40,7 +50,7 @@ RULE_LAWS = {  # which quoted provisions each rule cites, per the rule table
     "R03": ["LQC-D19", "ND342-D4", "LTMDT-D24"], "R04": ["LQC-D8", "ND87-D50"], "R05": ["LQC-D8", "LTMDT-D24"],
     "R06a": ["LQC-D8", "LQC-D19", "LTMDT-D24"], "R06b": ["ND342-D4", "ND87-D70"], "R07": ["LQC-D19", "LTMDT-D24"],
     "R08": ["LQC-D8", "LTMDT-D24", "VBHN55-D10"], "R09": ["LTMDT-D24", "VBHN55-D16"], "R10": ["LTMDT-D24", "LQC-D8"],
-    "R11": ["LQC-D15a", "ND87-D51"], "R12": ["ND342-D4"],
+    "R11": ["LQC-D15a", "ND87-D51"], "R12": ["ND342-D4", "ND87-D70"],
 }
 RISK_CLASS = {"VI_PHAM": "vp", "CAN_CAN_CU": "cc", "KHONG_RUI_RO": "kr"}
 
@@ -107,10 +117,109 @@ def ref_links(refs: list[str]) -> str:
     return " ".join(links)
 
 
-def build(d: Path) -> str:
+ASPECTS = {"CONG_DUNG", "THANH_PHAN_AN_TOAN", "XUAT_XU_CHUNG_NHAN", "GIA", "KHUYEN_MAI", "BAO_HANH_DOI_TRA"}
+RULES = {"R01", "R02", "R03", "R04", "R05", "R06a", "R06b", "R07", "R08", "R09", "R10", "R11", "R12"}
+FLAGS = {"ASR_ERROR", "ASR_UNREADABLE", "UNSURE"}
+LEVEL_ORDER = {"KHONG_RUI_RO": 0, "CAN_CAN_CU": 1, "VI_PHAM": 2}
+SAMPLE_EVERY = 5  # 20% sample in selective review
+
+
+def mmss_ms(t: str) -> int:
+    m, s_ = t.split(":")
+    return (int(m) * 60 + int(s_)) * 1000
+
+
+def skip_ranges(skips: dict) -> dict[int, str]:
+    out = {}
+    for rng, code in skips.items():
+        a, _, b = str(rng).partition("-")
+        for i in range(int(a), int(b or a) + 1):
+            out[i] = code
+    return out
+
+
+def validate(windows: list[dict], labels: dict) -> list[str]:
+    """Problems that would make the labels wrong or the page misleading."""
+    problems, codes = [], labels.get("skip_codes", {})
+    for w in windows:
+        k = str(w["window"])
+        lab = labels.get("windows", {}).get(k)
+        if lab is None:
+            problems.append(f"W{k}: no labels")
+            continue
+        utts, products = w["utterances"], set(re.findall(r"^(P\d+)", w["catalog_text"], re.MULTILINE))
+        with_span = set()
+        for n, sp in enumerate(lab.get("spans", []), 1):
+            where = f"W{k}-{n:02d} (câu {sp.get('u')})"
+            u = sp.get("u")
+            if not isinstance(u, int) or not 0 <= u < len(utts):
+                problems.append(f"{where}: utterance index out of range")
+                continue
+            with_span.add(u)
+            if sp.get("text", "") not in utts[u]["text"] or not sp.get("text"):
+                problems.append(f"{where}: span text is not in the utterance")
+            if sp.get("aspect") not in ASPECTS:
+                problems.append(f"{where}: unknown aspect {sp.get('aspect')}")
+            if sp.get("risk") not in LEVEL_ORDER:
+                problems.append(f"{where}: unknown risk {sp.get('risk')}")
+            rules = set(sp.get("rules", []))
+            if rules - RULES or (sp.get("risk") == "KHONG_RUI_RO") != (not rules):
+                problems.append(f"{where}: rules {sorted(rules)} do not fit risk {sp.get('risk')}")
+            if sp.get("product") not in products | {"MULTI", "UNKNOWN"}:
+                problems.append(f"{where}: unknown product {sp.get('product')}")
+            if set(sp.get("flags", [])) - FLAGS:
+                problems.append(f"{where}: unknown flag {sorted(set(sp['flags']) - FLAGS)}")
+        skipped = skip_ranges(lab.get("skips", {}))
+        both = sorted(with_span & set(skipped))
+        missing = sorted(set(range(len(utts))) - with_span - set(skipped))
+        if both:
+            problems.append(f"W{k}: utterances both labeled and skipped: {both}")
+        if missing:
+            problems.append(f"W{k}: utterances with neither a span nor a skip code: {missing}")
+        if unknown := sorted({c for c in skipped.values() if c not in codes}):
+            problems.append(f"W{k}: unknown skip codes {unknown}")
+        seg = lab.get("segments", [])
+        try:
+            bounds = [(mmss_ms(a), mmss_ms(b)) for a, b, *_ in seg]
+            ok = bool(bounds) and bounds[0][0] == 0 and bounds[-1][1] == 600_000 and all(
+                bounds[i][1] == bounds[i + 1][0] for i in range(len(bounds) - 1))
+        except (ValueError, TypeError):
+            ok = False
+        if not ok:
+            problems.append(f"W{k}: segments do not cover 00:00–10:00 without gaps")
+        if bad := sorted({c for _, _, c, *_ in seg if c not in products | {"NONE", "OUT_OF_DOMAIN"}}):
+            problems.append(f"W{k}: unknown segment codes {bad}")
+    return problems
+
+
+def engine_view(text: str) -> tuple[str | None, list[str]]:
+    hits = match(text)
+    if not hits:
+        return None, []
+    top = max(hits, key=lambda h: LEVEL_ORDER[h.level])
+    return top.level, sorted({h.rule for h in hits})
+
+
+def review_reason(sp: dict, batch: str) -> str | None:
+    """Why a span is in the selective review, or None."""
+    if "UNSURE" in sp["flags"]:
+        return "UNSURE"
+    if sp["risk"] == "VI_PHAM":
+        return "VI_PHAM"
+    level, rules = engine_view(sp["text"])
+    if level and (LEVEL_ORDER[level] != LEVEL_ORDER[sp["risk"]] or not set(rules) & set(sp["rules"])):
+        return f"rule engine: {level} ({', '.join(rules)})"
+    if zlib.crc32(f"{batch}/{sp['id']}".encode()) % SAMPLE_EVERY == 0:
+        return "mẫu ngẫu nhiên 20%"
+    return None
+
+
+def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
     windows = json.loads((d / "windows.json").read_text(encoding="utf-8"))
     labels = json.loads((d / "claude_labels.json").read_text(encoding="utf-8"))
     codes = labels["skip_codes"]
+    problems = validate(windows, labels)
+    need_total = 0
     totals = {"spans": 0, "VI_PHAM": 0, "CAN_CAN_CU": 0, "KHONG_RUI_RO": 0, "UNSURE": 0}
     body = []
     for w in windows:
@@ -120,15 +229,16 @@ def build(d: Path) -> str:
         by_u: dict[int, list] = {}
         for n, s in enumerate(lab["spans"], 1):
             s["id"] = f"W{k}-{n:02d}"
+            if not (isinstance(s.get("u"), int) and 0 <= s["u"] < len(utts) and s.get("text") and s["text"] in utts[s["u"]]["text"]):
+                continue  # listed in problems; left off the page so the rest still renders
+            s["need"] = review_reason(s, d.name) if review == "selective" else "all"
+            s["badge"] = f' <span class=need>Cần duyệt: {html.escape(s["need"])}</span>' if s["need"] not in (None, "all") else ""
+            need_total += bool(s["need"])
             by_u.setdefault(s["u"], []).append(s)
             totals["spans"] += 1
             totals[s["risk"]] += 1
             totals["UNSURE"] += "UNSURE" in s["flags"]
-        skip_of = {}
-        for rng, code in lab["skips"].items():
-            a, _, b = rng.partition("-")
-            for i in range(int(a), int(b or a) + 1):
-                skip_of[i] = code
+        skip_of = skip_ranges(lab["skips"])
         seg_rows = "".join(f"<tr><td>{a}–{b}</td><td><b>{c}</b></td><td>{html.escape(why)}</td></tr>"
                            for a, b, c, why in lab["segments"])
         rows = []
@@ -136,10 +246,11 @@ def build(d: Path) -> str:
             spans = by_u.get(i, [])
             if spans:
                 dec = "".join(
-                    f'<div class="dec" data-id="{s["id"]}"><div class=dh><b>{s["id"]}</b> '
+                    f'<div class="dec" data-id="{s["id"]}" data-need="{1 if s["need"] else 0}"><div class=dh><b>{s["id"]}</b> '
                     f'<span class="pill {RISK_CLASS[s["risk"]]}">{s["risk"]}</span> {s["aspect"]}'
                     f'{" · " + ", ".join(s["rules"]) if s["rules"] else ""} · {s["product"]}'
-                    f'{"".join(f" <span class=flag>{f}</span>" for f in s["flags"])}</div>'
+                    f'{"".join(f" <span class=flag>{f}</span>" for f in s["flags"])}'
+                    f'{s["badge"]}</div>'
                     f'<div class=why>{html.escape(s["why"])}</div><div class=refs>Căn cứ: {ref_links(s["refs"])}</div>'
                     '<div class=rv><label><input type=radio name="r-' + s["id"] + '" value="ok"> Đồng ý</label>'
                     '<label><input type=radio name="r-' + s["id"] + '" value="fix"> Cần sửa</label>'
@@ -151,18 +262,29 @@ def build(d: Path) -> str:
             else:
                 code = skip_of.get(i, "?")
                 note = lab.get("skip_notes", {}).get(str(i), "")
-                rows.append(f"<tr class=skip><td class=n>{i}</td><td class=t>{u['time']}</td><td class=x>{html.escape(u['text'])}</td>"
+                level, rules = engine_view(u["text"]) if review == "selective" and code not in ("AO_GIAC", "KHONG_RO") else (None, [])
+                check = ""
+                if level:  # a skipped utterance with a rule cue: the reviewer confirms the skip
+                    sid = f"W{k}-c{i:03d}"
+                    need_total += 1
+                    check = (f'<div class="dec" data-id="{sid}" data-need="1"><div class=dh><b>{sid}</b> '
+                             f'<span class=need>Cần duyệt: câu bị bỏ qua, rule engine thấy {level} ({", ".join(rules)})</span></div>'
+                             '<div class=rv><label><input type=radio name="r-' + sid + '" value="ok"> Đúng là bỏ qua</label>'
+                             '<label><input type=radio name="r-' + sid + '" value="fix"> Phải gán nhãn</label>'
+                             '<label><input type=radio name="r-' + sid + '" value="unsure"> Phân vân</label>'
+                             f'<input class=note placeholder="Nếu phải gán: span, khía cạnh, mức" data-note="{sid}"></div></div>')
+                rows.append(f"<tr class=skip{' has' if check else ''}><td class=n>{i}</td><td class=t>{u['time']}</td><td class=x>{html.escape(u['text'])}</td>"
                             f'<td><span class=code title="{html.escape(codes.get(code, ["?"])[0])}">{code}</span>'
-                            f'{" " + html.escape(note) if note else ""}</td></tr>')
+                            f'{" " + html.escape(note) if note else ""}{check}</td></tr>')
         body.append(f"""<section id="w{k}"><h2>Đoạn {k}: {html.escape(w['title'])}</h2>
 <details><summary>Danh mục sản phẩm của phiên</summary><pre class=cat>{html.escape(w['catalog_text'])}</pre></details>
 <h3>Lớp B: đoạn sản phẩm</h3><div class=tw><table class=seg><tr><th>Thời gian</th><th>Mã</th><th>Lý do</th></tr>{seg_rows}</table></div>
 <h3>Lớp A: phát ngôn ({len(lab['spans'])} span)</h3>
-<label class=tog><input type=checkbox class=hideskip> Ẩn các câu không gán nhãn</label>
+<label class=tog><input type=checkbox class=hideskip> Ẩn các câu không gán nhãn</label> <label class=tog><input type=checkbox class=onlyneed> Chỉ hiện phần cần duyệt</label>
 <div class=tw><table class=utt><tr><th>#</th><th>Giờ</th><th>Câu nói (PhoWhisper)</th><th>Quyết định và lý do</th></tr>{''.join(rows)}</table></div></section>""")
 
     guide = GUIDELINE.read_text(encoding="utf-8")
-    appendix = ['<section id="appA"><h2>Phụ lục A: guideline v1 (trích nguyên văn)</h2>']
+    appendix = ['<section id="appA"><h2>Phụ lục A: guideline (trích nguyên văn bản hiện hành)</h2>']
     for key, head in GUIDE_SECTIONS.items():
         appendix.append(f'<details id="{key}"><summary>{key}: {html.escape(section(guide, head).splitlines()[0].lstrip("# "))}</summary>'
                         f'<div class=q>{md(section(guide, head))}</div></details>')
@@ -183,14 +305,24 @@ def build(d: Path) -> str:
     find_html = "".join(f"<li><b>{html.escape(f['id'])}</b>: {html.escape(f['text'])}</li>" for f in findings)
     legend = "".join(f"<tr><td><span class=code>{c}</span></td><td>{html.escape(v[0])}</td><td>{ref_links([v[1]])}</td></tr>"
                      for c, v in codes.items())
-    return TEMPLATE.format(
+    pilot = d.name == "pilot"
+    title = "Duyệt nhãn vòng thử" if pilot else f"Duyệt nhãn đợt {d.name}"
+    nav = "".join(f'<a href="#w{w["window"]}">Đoạn {w["window"]}</a>' for w in windows)
+    mode = ("Duyệt có chọn lọc: chỉ bắt buộc các mục có nhãn <span class=need>Cần duyệt</span> "
+            f"({need_total} mục); các span khác có thể bỏ qua, nhưng ghi lại nếu thấy sai." if review == "selective"
+            else "Duyệt toàn bộ: mọi span đều cần chọn.")
+    prob = ("<div class=prob><b>Kiểm tra tự động thấy vấn đề, tôi sẽ sửa trước khi dùng nhãn:</b><ul>"
+            + "".join(f"<li>{html.escape(x)}</li>" for x in problems) + "</ul></div>") if problems else ""
+    page = TEMPLATE.format(
+        title=title, nav=nav, key="liveclaim-pilot-review-v1" if pilot else f"liveclaim-review-{d.name}", mode=mode, problems=prob,
         annotator=html.escape(labels["annotator"]), spans=totals["spans"], vp=totals["VI_PHAM"], cc=totals["CAN_CAN_CU"],
         kr=totals["KHONG_RUI_RO"], unsure=totals["UNSURE"], utts=sum(len(w["utterances"]) for w in windows),
         findings=find_html, legend=legend, body="\n".join(body), appendix="\n".join(appendix))
+    return page, problems
 
 
 TEMPLATE = """<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Duyệt nhãn vòng thử</title><style>
+<title>{title}</title><style>
 :root{{--bg:#fbfbf8;--fg:#1f2328;--mut:#5d636b;--line:#d8dadd;--card:#ffffff;--vp:#f8d0cc;--cc:#fbe7b5;--kr:#d7ecd9;--acc:#2b5fb3}}
 @media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{--bg:#16181b;--fg:#e6e6e3;--mut:#a1a7ad;--line:#33373d;--card:#1e2125;--vp:#6b2d27;--cc:#5f4a14;--kr:#24472b;--acc:#8cb4ff}}}}
 body{{background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:0 16px 80px}}
@@ -210,14 +342,17 @@ details{{background:var(--card);border:1px solid var(--line);border-radius:6px;m
 .bar{{position:sticky;top:0;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;flex-wrap:wrap;align-items:center;z-index:2}}
 button{{font:inherit;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}}
 textarea{{width:100%;min-height:120px;background:var(--card);color:var(--fg);border:1px solid var(--line)}}
+.need{{font-size:11.5px;font-weight:600;color:var(--acc);border:1px solid var(--acc);border-radius:6px;padding:0 5px}}
+.prob{{border:2px solid #d9534f;border-radius:6px;padding:8px 12px;margin:12px 0;background:var(--card)}}
 </style></head><body><main>
-<h1>Duyệt nhãn vòng thử ViLiveClaim</h1>
+<h1>{title} ViLiveClaim</h1>
 <p class=mut>Người gán: {annotator}. {utts} câu nói, {spans} span: VI_PHAM {vp}, CAN_CAN_CU {cc}, KHONG_RUI_RO {kr}; {unsure} span gắn UNSURE.</p>
-<div class=bar><a href="#guide">Cách duyệt</a><a href="#w1">Đoạn 1</a><a href="#w2">Đoạn 2</a><a href="#w3">Đoạn 3</a><a href="#appA">Guideline</a><a href="#appB">Bảng rule</a><a href="#appC">Văn bản luật</a>
+<div class=bar><a href="#guide">Cách duyệt</a>{nav}<a href="#appA">Guideline</a><a href="#appB">Bảng rule</a><a href="#appC">Văn bản luật</a>
 <span id=progress class=mut></span><button id=copy>Sao chép phản hồi</button></div>
-<section id=guide><h2>Cách duyệt</h2>
+{problems}<section id=guide><h2>Cách duyệt</h2>
+<p><b>{mode}</b></p>
 <p>Mỗi span có mã (ví dụ W1-05), màu theo mức rủi ro: <mark class=vp>VI_PHAM</mark> <mark class=cc>CAN_CAN_CU</mark> <mark class=kr>KHONG_RUI_RO</mark>. Cột phải ghi khía cạnh, rule, sản phẩm, cờ, lý do và căn cứ (bấm để xem nguyên văn ở phụ lục). Câu không gán nhãn có mã lý do (rê chuột để xem giải thích).</p>
-<p>Chọn <b>Đồng ý</b>, <b>Cần sửa</b> hay <b>Phân vân</b> cho từng span, ghi chú khi cần. Trình duyệt tự lưu lựa chọn trên máy này. Xong, bấm <b>Sao chép phản hồi</b> và dán vào chat: tôi sẽ sửa theo đó rồi đưa nhãn vào Label Studio. Nếu thấy câu nào lẽ ra phải gán mà tôi bỏ qua, ghi số đoạn và số câu vào chat.</p>
+<p>Chọn <b>Đồng ý</b>, <b>Cần sửa</b> hay <b>Phân vân</b> cho từng span, ghi chú khi cần. Trình duyệt tự lưu lựa chọn trên máy này. Xong, bấm <b>Sao chép phản hồi</b> và dán vào chat: tôi sẽ sửa nhãn theo đó. Nếu thấy câu nào lẽ ra phải gán mà tôi bỏ qua, ghi số đoạn và số câu vào chat.</p>
 <h3>Những điểm guideline chưa rõ, tôi đã gặp khi gán</h3><ul>{findings}</ul>
 <details><summary>Mã lý do cho câu không gán nhãn</summary><div class=tw><table><tr><th>Mã</th><th>Nghĩa</th><th>Căn cứ</th></tr>{legend}</table></div></details>
 </section>
@@ -225,7 +360,7 @@ textarea{{width:100%;min-height:120px;background:var(--card);color:var(--fg);bor
 {appendix}
 <section><h2>Phản hồi</h2><textarea id=out readonly placeholder="Bấm 'Sao chép phản hồi' để tạo nội dung"></textarea></section>
 </main><script>
-const KEY = "liveclaim-pilot-review-v1";
+const KEY = "{key}";
 let state = {{}};
 try {{ state = JSON.parse(localStorage.getItem(KEY) || "{{}}"); }} catch (e) {{ state = {{}}; }}
 function save() {{ try {{ localStorage.setItem(KEY, JSON.stringify(state)); }} catch (e) {{}} paint(); }}
@@ -233,17 +368,21 @@ function paint() {{
   let done = 0, total = 0;
   document.querySelectorAll(".dec").forEach(d => {{
     const id = d.dataset.id, s = state[id] || {{}};
-    total++; if (s.v) done++;
+    if (d.dataset.need === "1") {{ total++; if (s.v) done++; }}
     d.classList.remove("ok", "fix", "unsure"); if (s.v) d.classList.add(s.v);
     d.querySelectorAll("input[type=radio]").forEach(r => r.checked = (r.value === s.v));
     const n = d.querySelector(".note"); if (document.activeElement !== n) n.value = s.note || "";
   }});
-  document.getElementById("progress").textContent = `Đã duyệt ${{done}}/${{total}} span`;
+  document.getElementById("progress").textContent = `Đã duyệt ${{done}}/${{total}} mục cần duyệt`;
 }}
 document.addEventListener("change", e => {{
   const d = e.target.closest(".dec");
   if (e.target.type === "radio" && d) {{ (state[d.dataset.id] ||= {{}}).v = e.target.value; save(); }}
-  if (e.target.classList.contains("hideskip")) e.target.closest("section").querySelectorAll("tr.skip").forEach(r => r.style.display = e.target.checked ? "none" : "");
+  if (e.target.classList.contains("hideskip")) e.target.closest("section").querySelectorAll("tr.skip:not(.has)").forEach(r => r.hidden = e.target.checked);
+  if (e.target.classList.contains("onlyneed")) e.target.closest("section").querySelectorAll("table.utt tr").forEach(r => {{
+    if (r.querySelector("th")) return;
+    r.hidden = e.target.checked && !r.querySelector('.dec[data-need="1"]');
+  }});
 }});
 document.addEventListener("input", e => {{
   if (e.target.classList.contains("note")) {{ (state[e.target.dataset.note] ||= {{}}).note = e.target.value; save(); }}
@@ -251,13 +390,14 @@ document.addEventListener("input", e => {{
 document.getElementById("copy").onclick = async () => {{
   const lines = [];
   let ok = 0;
+  let need = 0;
   document.querySelectorAll(".dec").forEach(d => {{
-    const s = state[d.dataset.id] || {{}};
-    if (s.v === "ok") ok++;
-    else lines.push(`${{d.dataset.id}}: ${{s.v === "fix" ? "CẦN SỬA" : s.v === "unsure" ? "PHÂN VÂN" : "chưa chọn"}}${{s.note ? " — " + s.note : ""}}`);
+    const s = state[d.dataset.id] || {{}}, required = d.dataset.need === "1";
+    need += required;
+    if (s.v === "ok") ok += required;
+    else if (required || s.v || s.note) lines.push(`${{d.dataset.id}}: ${{s.v === "fix" ? "CẦN SỬA" : s.v === "unsure" ? "PHÂN VÂN" : "chưa chọn"}}${{s.note ? " — " + s.note : ""}}`);
   }});
-  const total = document.querySelectorAll(".dec").length;
-  const text = `Phản hồi vòng thử: đồng ý ${{ok}}/${{total}} span.\\n` + (lines.join("\\n") || "Không có span cần sửa.");
+  const text = `Phản hồi {title}: đồng ý ${{ok}}/${{need}} mục cần duyệt.\\n` + (lines.join("\\n") || "Không có mục cần sửa.");
   document.getElementById("out").value = text;
   try {{ await navigator.clipboard.writeText(text); document.getElementById("copy").textContent = "Đã sao chép"; }}
   catch (e) {{ document.getElementById("out").select(); }}
@@ -269,10 +409,17 @@ paint();
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("dir", type=Path)
+    ap.add_argument("--review", choices=["all", "selective"],
+                    help="default: selective when every window of the batch is a train window, else all")
     args = ap.parse_args()
+    windows = json.loads((args.dir / "windows.json").read_text(encoding="utf-8"))
+    review = args.review or ("selective" if all(w.get("split") == "train" for w in windows) else "all")
+    page, problems = build(args.dir, review)
     out = args.dir / "review.html"
-    out.write_text(build(args.dir), encoding="utf-8")
-    print(f"wrote {out}")
+    out.write_text(page, encoding="utf-8")
+    for x in problems:
+        print("problem:", x)
+    print(f"wrote {out} ({review} review, {len(problems)} problems)")
 
 
 if __name__ == "__main__":

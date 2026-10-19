@@ -1,0 +1,779 @@
+{
+ "version": 1,
+ "date": "2026-10-19",
+ "seed": 363,
+ "criteria": {
+  "usable_session": "liveclaim.dataset.sessions.usable",
+  "eligible_dev_test": ">= 2 usable sessions, mean speech >= 50%, known in-domain share >= 0.7, not screened out",
+  "per_group": {
+   "test": 2,
+   "dev": 2
+  }
+ },
+ "channels": [
+  {
+   "code": "CH02",
+   "group": "koc",
+   "sessions": [
+    "CH02_20261011T125029Z",
+    "CH02_20261012T123024Z",
+    "CH02_20261015T130920Z"
+   ],
+   "days": 3,
+   "hours": 1.8,
+   "speech_pct": 91,
+   "domain_share": 0.86,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH04",
+   "group": "official",
+   "sessions": [
+    "CH04_20261010T125451Z",
+    "CH04_20261011T045133Z",
+    "CH04_20261014T145539Z",
+    "CH04_20261015T131518Z"
+   ],
+   "days": 4,
+   "hours": 4.0,
+   "speech_pct": 88,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH05",
+   "group": "official",
+   "sessions": [
+    "CH05_20261015T143427Z",
+    "CH05_20261018T131515Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 91,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "test"
+  },
+  {
+   "code": "CH07",
+   "group": "official",
+   "sessions": [
+    "CH07_20261010T151027Z",
+    "CH07_20261011T035000Z",
+    "CH07_20261012T130926Z",
+    "CH07_20261013T144720Z",
+    "CH07_20261014T145024Z"
+   ],
+   "days": 5,
+   "hours": 5.0,
+   "speech_pct": 94,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH08",
+   "group": "official",
+   "sessions": [
+    "CH08_20261010T140659Z",
+    "CH08_20261011T045131Z",
+    "CH08_20261012T130644Z",
+    "CH08_20261013T160036Z",
+    "CH08_20261014T145027Z"
+   ],
+   "days": 5,
+   "hours": 5.0,
+   "speech_pct": 92,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "dev"
+  },
+  {
+   "code": "CH09",
+   "group": "koc",
+   "sessions": [
+    "CH09_20261010T125443Z",
+    "CH09_20261012T120426Z",
+    "CH09_20261013T135954Z",
+    "CH09_20261014T124229Z",
+    "CH09_20261015T120059Z"
+   ],
+   "days": 5,
+   "hours": 5.2,
+   "speech_pct": 92,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH100",
+   "group": "koc",
+   "sessions": [
+    "CH100_20261017T145829Z",
+    "CH100_20261018T063132Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 90,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH101",
+   "group": "koc",
+   "sessions": [
+    "CH101_20261017T145809Z",
+    "CH101_20261018T063142Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 98,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH102",
+   "group": "koc",
+   "sessions": [
+    "CH102_20261017T150705Z",
+    "CH102_20261018T040926Z"
+   ],
+   "days": 2,
+   "hours": 1.9,
+   "speech_pct": 84,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH103",
+   "group": "koc",
+   "sessions": [
+    "CH103_20261018T040821Z",
+    "CH103_20261018T104005Z"
+   ],
+   "days": 1,
+   "hours": 2.0,
+   "speech_pct": 89,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH105",
+   "group": "koc",
+   "sessions": [
+    "CH105_20261017T145825Z",
+    "CH105_20261018T050938Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 86,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "dev"
+  },
+  {
+   "code": "CH106",
+   "group": "koc",
+   "sessions": [
+    "CH106_20261017T135704Z",
+    "CH106_20261018T061007Z"
+   ],
+   "days": 2,
+   "hours": 1.9,
+   "speech_pct": 54,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH107",
+   "group": "seller",
+   "sessions": [
+    "CH107_20261018T054435Z",
+    "CH107_20261018T111821Z"
+   ],
+   "days": 1,
+   "hours": 2.0,
+   "speech_pct": 93,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "dev"
+  },
+  {
+   "code": "CH109",
+   "group": "koc",
+   "sessions": [
+    "CH109_20261017T125627Z",
+    "CH109_20261018T064800Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 83,
+   "domain_share": null,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH11",
+   "group": "koc",
+   "sessions": [
+    "CH11_20261010T140654Z"
+   ],
+   "days": 1,
+   "hours": 0.5,
+   "speech_pct": 63,
+   "domain_share": 0.81,
+   "screened_out": true,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH15",
+   "group": "koc",
+   "sessions": [
+    "CH15_20261010T154149Z"
+   ],
+   "days": 1,
+   "hours": 0.5,
+   "speech_pct": 66,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH17",
+   "group": "official",
+   "sessions": [
+    "CH17_20261011T060151Z",
+    "CH17_20261013T150419Z",
+    "CH17_20261014T134657Z",
+    "CH17_20261015T141713Z"
+   ],
+   "days": 4,
+   "hours": 4.0,
+   "speech_pct": 87,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "dev"
+  },
+  {
+   "code": "CH18",
+   "group": "official",
+   "sessions": [
+    "CH18_20261011T060152Z",
+    "CH18_20261012T141154Z",
+    "CH18_20261013T160840Z",
+    "CH18_20261015T131513Z"
+   ],
+   "days": 4,
+   "hours": 3.7,
+   "speech_pct": 94,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH20",
+   "group": "official",
+   "sessions": [
+    "CH20_20261010T125446Z",
+    "CH20_20261011T065826Z",
+    "CH20_20261012T130923Z",
+    "CH20_20261013T160851Z"
+   ],
+   "days": 4,
+   "hours": 3.8,
+   "speech_pct": 85,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "test"
+  },
+  {
+   "code": "CH23",
+   "group": "official",
+   "sessions": [
+    "CH23_20261010T140650Z",
+    "CH23_20261011T055512Z",
+    "CH23_20261012T141048Z",
+    "CH23_20261013T155015Z",
+    "CH23_20261014T145532Z"
+   ],
+   "days": 5,
+   "hours": 4.9,
+   "speech_pct": 90,
+   "domain_share": 0.99,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH25",
+   "group": "official",
+   "sessions": [
+    "CH25_20261010T143809Z",
+    "CH25_20261011T045939Z",
+    "CH25_20261013T144718Z",
+    "CH25_20261014T151545Z",
+    "CH25_20261015T120212Z"
+   ],
+   "days": 5,
+   "hours": 4.7,
+   "speech_pct": 87,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH27",
+   "group": "official",
+   "sessions": [
+    "CH27_20261011T045945Z",
+    "CH27_20261012T140651Z",
+    "CH27_20261014T134606Z",
+    "CH27_20261015T131523Z"
+   ],
+   "days": 4,
+   "hours": 4.0,
+   "speech_pct": 86,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH28",
+   "group": "seller",
+   "sessions": [
+    "CH28_20261014T124121Z",
+    "CH28_20261018T114714Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 81,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "dev"
+  },
+  {
+   "code": "CH31",
+   "group": "official",
+   "sessions": [
+    "CH31_20261010T151026Z",
+    "CH31_20261011T121033Z",
+    "CH31_20261015T141555Z"
+   ],
+   "days": 3,
+   "hours": 2.9,
+   "speech_pct": 92,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH35",
+   "group": "koc",
+   "sessions": [
+    "CH35_20261013T141602Z",
+    "CH35_20261014T124412Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 82,
+   "domain_share": null,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH37",
+   "group": "koc",
+   "sessions": [
+    "CH37_20261014T134317Z",
+    "CH37_20261015T120039Z"
+   ],
+   "days": 2,
+   "hours": 2.1,
+   "speech_pct": 94,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "test"
+  },
+  {
+   "code": "CH38",
+   "group": "seller",
+   "sessions": [
+    "CH38_20261011T034920Z",
+    "CH38_20261011T075959Z",
+    "CH38_20261012T120358Z",
+    "CH38_20261013T134455Z",
+    "CH38_20261014T124159Z"
+   ],
+   "days": 4,
+   "hours": 5.0,
+   "speech_pct": 96,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH40",
+   "group": "seller",
+   "sessions": [
+    "CH40_20261011T125002Z",
+    "CH40_20261013T134458Z",
+    "CH40_20261014T124151Z",
+    "CH40_20261015T130707Z",
+    "CH40_20261017T125621Z"
+   ],
+   "days": 5,
+   "hours": 5.1,
+   "speech_pct": 96,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "test"
+  },
+  {
+   "code": "CH41",
+   "group": "seller",
+   "sessions": [
+    "CH41_20261012T120349Z",
+    "CH41_20261013T134507Z"
+   ],
+   "days": 2,
+   "hours": 1.1,
+   "speech_pct": 64,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH47",
+   "group": "seller",
+   "sessions": [
+    "CH47_20261011T034926Z",
+    "CH47_20261011T074636Z",
+    "CH47_20261018T030704Z"
+   ],
+   "days": 2,
+   "hours": 3.0,
+   "speech_pct": 83,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH48",
+   "group": "official",
+   "sessions": [
+    "CH48_20261013T152712Z",
+    "CH48_20261014T134608Z",
+    "CH48_20261015T120157Z"
+   ],
+   "days": 3,
+   "hours": 3.1,
+   "speech_pct": 90,
+   "domain_share": null,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH49",
+   "group": "official",
+   "sessions": [
+    "CH49_20261013T162912Z",
+    "CH49_20261015T120148Z"
+   ],
+   "days": 2,
+   "hours": 1.7,
+   "speech_pct": 97,
+   "domain_share": null,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH52",
+   "group": "koc",
+   "sessions": [
+    "CH52_20261011T065810Z",
+    "CH52_20261011T100100Z"
+   ],
+   "days": 1,
+   "hours": 2.0,
+   "speech_pct": 86,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH66",
+   "group": "koc",
+   "sessions": [
+    "CH66_20261012T140135Z",
+    "CH66_20261014T130739Z",
+    "CH66_20261015T130917Z",
+    "CH66_20261018T130702Z"
+   ],
+   "days": 4,
+   "hours": 4.0,
+   "speech_pct": 94,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "test"
+  },
+  {
+   "code": "CH67",
+   "group": "koc",
+   "sessions": [
+    "CH67_20261011T141438Z",
+    "CH67_20261012T125910Z",
+    "CH67_20261013T143327Z",
+    "CH67_20261014T134519Z",
+    "CH67_20261015T120110Z"
+   ],
+   "days": 5,
+   "hours": 5.1,
+   "speech_pct": 87,
+   "domain_share": 0.73,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH68",
+   "group": "koc",
+   "sessions": [
+    "CH68_20261013T141624Z",
+    "CH68_20261018T040933Z"
+   ],
+   "days": 2,
+   "hours": 1.6,
+   "speech_pct": 64,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH87",
+   "group": "seller",
+   "sessions": [
+    "CH87_20261017T125529Z",
+    "CH87_20261017T160334Z",
+    "CH87_20261018T070343Z",
+    "CH87_20261018T100830Z"
+   ],
+   "days": 2,
+   "hours": 3.9,
+   "speech_pct": 88,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH88",
+   "group": "seller",
+   "sessions": [
+    "CH88_20261017T115226Z",
+    "CH88_20261018T040109Z",
+    "CH88_20261018T081733Z"
+   ],
+   "days": 2,
+   "hours": 2.5,
+   "speech_pct": 93,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH89",
+   "group": "seller",
+   "sessions": [
+    "CH89_20261017T115224Z",
+    "CH89_20261017T154647Z",
+    "CH89_20261018T105334Z"
+   ],
+   "days": 2,
+   "hours": 2.5,
+   "speech_pct": 38,
+   "domain_share": null,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH90",
+   "group": "seller",
+   "sessions": [
+    "CH90_20261017T115205Z",
+    "CH90_20261018T060228Z",
+    "CH90_20261018T112212Z"
+   ],
+   "days": 2,
+   "hours": 3.0,
+   "speech_pct": 93,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH91",
+   "group": "koc",
+   "sessions": [
+    "CH91_20261018T115139Z"
+   ],
+   "days": 1,
+   "hours": 1.0,
+   "speech_pct": 71,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH92",
+   "group": "koc",
+   "sessions": [
+    "CH92_20261017T135702Z"
+   ],
+   "days": 1,
+   "hours": 1.0,
+   "speech_pct": 76,
+   "domain_share": null,
+   "screened_out": true,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH93",
+   "group": "seller",
+   "sessions": [
+    "CH93_20261017T120310Z",
+    "CH93_20261018T124515Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 84,
+   "domain_share": 0.98,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH94",
+   "group": "seller",
+   "sessions": [
+    "CH94_20261017T125535Z",
+    "CH94_20261018T030706Z",
+    "CH94_20261018T073305Z"
+   ],
+   "days": 2,
+   "hours": 3.0,
+   "speech_pct": 30,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": false,
+   "split": "train"
+  },
+  {
+   "code": "CH95",
+   "group": "koc",
+   "sessions": [
+    "CH95_20261017T150702Z",
+    "CH95_20261018T051011Z"
+   ],
+   "days": 2,
+   "hours": 1.5,
+   "speech_pct": 75,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH96",
+   "group": "seller",
+   "sessions": [
+    "CH96_20261017T115212Z",
+    "CH96_20261018T030717Z",
+    "CH96_20261018T071349Z"
+   ],
+   "days": 2,
+   "hours": 2.9,
+   "speech_pct": 84,
+   "domain_share": 0.99,
+   "screened_out": false,
+   "eligible": true,
+   "split": "test"
+  },
+  {
+   "code": "CH98",
+   "group": "seller",
+   "sessions": [
+    "CH98_20261017T130459Z",
+    "CH98_20261018T030755Z",
+    "CH98_20261018T073358Z"
+   ],
+   "days": 2,
+   "hours": 2.9,
+   "speech_pct": 92,
+   "domain_share": 0.93,
+   "screened_out": false,
+   "eligible": true,
+   "split": "train"
+  },
+  {
+   "code": "CH99",
+   "group": "koc",
+   "sessions": [
+    "CH99_20261017T140603Z",
+    "CH99_20261018T061118Z"
+   ],
+   "days": 2,
+   "hours": 2.0,
+   "speech_pct": 74,
+   "domain_share": 1.0,
+   "screened_out": false,
+   "eligible": true,
+   "split": "dev"
+  }
+ ]
+}

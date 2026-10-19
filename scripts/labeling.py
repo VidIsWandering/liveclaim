@@ -3,6 +3,11 @@
     uv run python scripts/labeling.py windows /mnt/d/liveclaim/sessions/CH40_... [...] \
         --per-session 1 --source zipformer --out data/labeling/pilot.jsonl
     uv run python scripts/labeling.py push data/labeling/pilot.jsonl --title "ViLiveClaim A+B pilot"
+    uv run python scripts/labeling.py batch --split train --first 0 --count 2 --out data/labeling/main/b00
+
+`batch` turns windows chosen by scripts/select_windows.py (dataset/windows.json) into a batch
+directory for proposed labels and the review page (scripts/labeling_review.py): windows.json with
+the PhoWhisper utterances, the session catalog and the card pins in window time, plus audio clips.
 
 Windows follow docs/02-du-lieu.md §5.1: one starts in the first half hour of the session, one in
 the second, at random positions with a fixed seed. The window's audio is cut from the original
@@ -22,6 +27,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 LABELING = Path("data/labeling")
 CATALOGS = Path("data/derived/catalog")
 PHOWHISPER = Path("data/transcripts/phowhisper")
@@ -121,6 +127,40 @@ def build_windows(sessions: list[Path], per_session: int, source: str) -> list[d
     return tasks
 
 
+def build_batch(chosen: list[dict], out: Path) -> None:
+    """Windows chosen by scripts/select_windows.py -> <out>/windows.json in the review-page format."""
+    out.mkdir(parents=True, exist_ok=True)
+    (LABELING / "audio").mkdir(parents=True, exist_ok=True)
+    tasks = []
+    for k, w in enumerate(chosen, 1):
+        session = ARCHIVE / w["session_id"]
+        catalog = json.loads((CATALOGS / f"{w['session_id']}.json").read_text(encoding="utf-8"))
+        a, s0 = w["part_start_ms"], w["session_start_ms"]
+        utts = [u for u in map(json.loads, (session / "utterances.jsonl").open(encoding="utf-8"))
+                if u["part"] == w["part"] and u["start_ms"] >= a and u["end_ms"] <= a + WINDOW_MS]
+        texts = {r["utterance_id"]: r["text"] for r in map(json.loads, (PHOWHISPER / f"{w['session_id']}.jsonl").open(encoding="utf-8"))}
+        clip = LABELING / "audio" / f"{w['window_id']}.m4a"
+        if not clip.exists():
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a / 1000:.3f}", "-t", f"{WINDOW_MS / 1000:.0f}",
+                            "-i", str(session / f"audio_{w['part']:02d}.m4a"), "-c", "copy", str(clip)], check=True)
+        products = catalog["products"]
+        pins = sorted(([max(0, x - s0), min(WINDOW_MS, y - s0), p["code"]] for p in products
+                       for x, y in p.get("pinned") or [] if y > s0 and x < s0 + WINDOW_MS), key=lambda pin: pin[0])
+        tasks.append({
+            "window": k, "window_id": w["window_id"], "split": w["split"], "method": w["method"], "task_id": None,
+            "title": f"{w['window_id']} | {w['group']} | {mmss(s0)}–{mmss(s0 + WINDOW_MS)} của phiên",
+            "session_id": w["session_id"], "group": w["group"], "window_start_ms": a,
+            "audio": f"labeling/audio/{clip.name}",
+            "catalog_text": "\n".join(f"{p['code']} [{p['domain_class']}] {p.get('name') or '?'}" for p in products) or "(danh mục trống)",
+            "pins": [[mmss(x), mmss(y), code] for x, y, code in pins],
+            "utterances": [{"time": mmss(u["start_ms"] - a), "text": texts.get(u["utterance_id"], ""),
+                            "utterance_id": u["utterance_id"], "start": (u["start_ms"] - a) / 1000, "end": (u["end_ms"] - a) / 1000}
+                           for u in utts],
+        })
+        print(f"{k}: {w['window_id']} ({w['split']}, {w['method']}): {len(utts)} utterances, {len(products)} products, {len(pins)} pins")
+    (out / "windows.json").write_text(json.dumps(tasks, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def api(path: str, payload: dict | list | None = None, method: str | None = None) -> dict:
     load_dotenv(".env")
     req = urllib.request.Request(f"{LS_URL}{path}", method=method or ("POST" if payload is not None else "GET"),
@@ -149,6 +189,13 @@ def main() -> None:
     w.add_argument("--per-session", type=int, default=2, choices=[1, 2])
     w.add_argument("--source", choices=["zipformer", "phowhisper"], default="phowhisper")
     w.add_argument("--out", type=Path, required=True)
+    b = sub.add_parser("batch")
+    b.add_argument("--windows", type=Path, default=Path("dataset/windows.json"))
+    b.add_argument("--split", choices=["train", "dev", "test"])
+    b.add_argument("--ids", nargs="*", default=[], help="window ids (default: --first/--count within --split)")
+    b.add_argument("--first", type=int, default=0)
+    b.add_argument("--count", type=int, default=4)
+    b.add_argument("--out", type=Path, required=True)
     p = sub.add_parser("push")
     p.add_argument("tasks", type=Path)
     p.add_argument("--title", required=True)
@@ -158,6 +205,13 @@ def main() -> None:
         tasks = build_windows(args.sessions, args.per_session, args.source)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text("".join(json.dumps(t, ensure_ascii=False) + "\n" for t in tasks), encoding="utf-8")
+    elif args.cmd == "batch":
+        chosen = json.loads(args.windows.read_text(encoding="utf-8"))["windows"]
+        if args.ids:
+            chosen = [w for w in chosen if w["window_id"] in set(args.ids)]
+        else:
+            chosen = [w for w in chosen if w["split"] == args.split][args.first:args.first + args.count]
+        build_batch(chosen, args.out)
     else:
         push(args.tasks, args.title, args.config)
 
