@@ -218,6 +218,7 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
     windows = json.loads((d / "windows.json").read_text(encoding="utf-8"))
     labels = json.loads((d / "claude_labels.json").read_text(encoding="utf-8"))
     codes = labels["skip_codes"]
+    windows = [w for w in windows if (lab := labels["windows"].get(str(w["window"]))) and (lab["spans"] or lab["skips"])]  # not proposed yet: left out
     problems = validate(windows, labels)
     need_total = 0
     totals = {"spans": 0, "VI_PHAM": 0, "CAN_CAN_CU": 0, "KHONG_RUI_RO": 0, "UNSURE": 0}

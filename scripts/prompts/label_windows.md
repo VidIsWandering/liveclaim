@@ -2,52 +2,59 @@
 
 You label 10-minute windows of Vietnamese TikTok skincare livestreams for the ViLiveClaim dataset.
 The project owner reviews every proposal on a review page, so make each decision easy to check:
-a short reason in Vietnamese and exact references. Write nothing else than the output file.
+a short reason in Vietnamese and exact references. Write no other file than your window's
+proposals file.
 
-## Read first
+## Read first, with the Read tool
 
 1. `docs/annotation-guideline.md`: guideline v2, the only definition of the labels. Follow it
-   exactly, including every point marked (v2) and the table of basic functions in section 2.4.
-2. `docs/02-du-lieu.md`, section 5.4: the rule table R01–R12 and the legal basis of each rule.
-3. `data/labeling/pilot/claude_labels.json`, window `"1"` only: 47 reviewed spans with their
-   skips and segments, approved by the reviewer. Use them for style and granularity. Windows `"2"`
-   and `"3"` of that file are excluded from the dataset: do not read them.
+   exactly, including every point marked (v2), the rule table and the table of basic functions in
+   section 2.4.
+2. `data/labeling/examples_v2.md`: reviewed decisions of a pilot window, approved by the reviewer,
+   written in the line format you will write. Use them for style and granularity.
+3. `<batch>/w<window>.txt`: your window: the session's products `P01`, `P02`… with their domain
+   class and name, when each product card was pinned (window time), and the utterances as
+   `index | mm:ss | text`. The text comes from PhoWhisper and can contain ASR errors.
 
-Use no other knowledge of Vietnamese law. A case the guideline and the rule table do not settle
-gets your best label, the flag `UNSURE`, and a question in `findings`.
+Read nothing else. Use no other knowledge of Vietnamese law. A case the guideline does not settle
+gets your best label, the flag `UNSURE`, and a finding.
 
-## Input
+## How to work (keeps every answer small)
 
-`<batch>/windows.json` is a list of windows. Each window has `window` (its key), `catalog_text`
-(the session's products `P01`, `P02`… with their domain class and name), `pins` (when each product
-card was pinned, as `[from, to, code]` in window time mm:ss), and `utterances`. An utterance's index
-is its position in the list; `time` is mm:ss from the window start; `text` comes from PhoWhisper and
-can contain ASR errors.
+- You label **one window**: the one named in your task. Work in the repository root.
+- Think briefly. Decide each utterance in a sentence or two of thought; the reviewer checks every
+  proposal, so do not deliberate at length.
+- Write no text between tool calls: no plans, summaries or explanations, only the tool calls
+  themselves until your final reply. Reasons belong in the `why` fields (on 19/10 a run spent a
+  fifth of its tokens on such text).
+- Write your decisions as JSON lines appended to `<batch>/proposals_w<window>.jsonl`, **at most 25
+  utterances per write**, with a Bash heredoc:
 
-## Output
+  ```bash
+  cat >> data/labeling/main/b00/proposals_w1.jsonl <<'EOF'
+  {"window": 1, "u": 0, "skip": "AO_GIAC"}
+  {"window": 1, "u": 1, "spans": [{"text": "...", "aspect": "CONG_DUNG", "risk": "CAN_CAN_CU", "rules": ["R12"], "product": "P01", "flags": [], "why": "...", "refs": ["HD2.4-B2", "R12"]}]}
+  EOF
+  ```
 
-Write `<batch>/claude_labels.json` (UTF-8, valid JSON):
+  One line per utterance: either `"spans"` (one or more) or `"skip"` with one of these codes, plus
+  `"note"` only when the reason is not obvious: `AO_GIAC` (PhoWhisper loop over music), `KHONG_RO`
+  (garbled or broken speech), `KEU_GOI` (greetings, thanks, calls to order or to like), `THAO_TAC`
+  (live operations: testing on skin, pinning, listing items, cart numbers), `CACH_DUNG` (how and
+  when to use, combining products), `MO_TA` (colour, texture, foam, scent, volume, how long it
+  lasts), `VAN_CHUYEN` (shipping), `KHEN_CHUNG` (praise without a specific attribute),
+  `TU_VAN_CHUNG` (general skincare advice that claims nothing about the product), `NGOAI_PHAM_VI`
+  (utterance in an `OUT_OF_DOMAIN` segment), `NGOAI_LE` (chit-chat not about a product). After the
+  utterances, append one line `{"window": 1, "segments": [[from, to, code, reason], ...]}` and, for
+  each real gap in the guideline, a line `{"window": 1, "finding": "<question, Vietnamese>"}`.
+  To correct a line, append a new line for the same `u`: the last one wins. Never rewrite the file.
+- When all utterances are written, run
+  `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v2"`.
+  It writes `claude_labels.json` and prints problems; append corrections until it prints `OK`.
 
-```json
-{
-  "annotator": "Claude Sonnet, <YYYY-MM-DD>, guideline v2",
-  "skip_codes": "<copy the skip_codes object of the pilot file unchanged>",
-  "windows": {
-    "<window key>": {
-      "segments": [["00:00", "02:44", "NONE", "<reason>"], ["02:44", "10:00", "P03", "<reason>"]],
-      "spans": [{"u": 18, "text": "<exact substring of utterance 18>", "aspect": "CONG_DUNG",
-                 "risk": "CAN_CAN_CU", "rules": ["R03"], "product": "P03", "flags": [],
-                 "why": "<one Vietnamese sentence>", "refs": ["HD2.4-B2", "R03"]}],
-      "skips": {"0-11": "AO_GIAC", "12": "KEU_GOI"},
-      "skip_notes": {"16": "<Vietnamese note, only when a skip needs explaining>"}
-    }
-  },
-  "findings": [{"id": "Q1", "text": "<a question about the guideline, in Vietnamese>"}]
-}
-```
+## Decisions
 
-- **Coverage**: every utterance index `0 … n−1` of a window has at least one span or exactly one
-  skip code, never both. Check this at the end of each window.
+- **Coverage**: every utterance index `0 … n−1` of the window has spans or one skip code, never both.
 - **Span text**: copy it character for character from the utterance, ASR errors included; the
   review page finds it by string match. Spans of one utterance do not overlap.
 - **Span extent** (HD2.2): the shortest stretch that covers the predicate and its object, with the

@@ -7,7 +7,9 @@
 
 `batch` turns windows chosen by scripts/select_windows.py (dataset/windows.json) into a batch
 directory for proposed labels and the review page (scripts/labeling_review.py): windows.json with
-the PhoWhisper utterances, the session catalog and the card pins in window time, plus audio clips.
+the PhoWhisper utterances, the session catalog and the card pins in window time, audio clips, and
+one short text file per window (w<k>.txt) that a proposer reads instead of the JSON. `examples`
+writes the reviewed pilot spans of a train window in the proposers' line format (examples_v2.md).
 
 Windows follow docs/02-du-lieu.md §5.1: one starts in the first half hour of the session, one in
 the second, at random positions with a fixed seed. The window's audio is cut from the original
@@ -159,6 +161,53 @@ def build_batch(chosen: list[dict], out: Path) -> None:
         })
         print(f"{k}: {w['window_id']} ({w['split']}, {w['method']}): {len(utts)} utterances, {len(products)} products, {len(pins)} pins")
     (out / "windows.json").write_text(json.dumps(tasks, ensure_ascii=False, indent=1), encoding="utf-8")
+    for t in tasks:
+        (out / f"w{t['window']}.txt").write_text(window_text(t), encoding="utf-8")
+
+
+def window_text(t: dict) -> str:
+    """The compact view of a window that a proposer reads (about a quarter of the JSON's size)."""
+    pins = "; ".join(f"{a}–{b} {code}" for a, b, code in t["pins"]) or "(không có)"
+    lines = [f"Cửa sổ {t['window']} | {t['window_id']} | nhóm {t['group']}", "", "Danh mục sản phẩm của phiên:",
+             t["catalog_text"], "", f"Thẻ sản phẩm được ghim (giờ trong cửa sổ): {pins}", "",
+             "Câu nói (chỉ số | giờ | lời, phiên âm PhoWhisper):"]
+    lines += [f"{i} | {u['time']} | {u['text']}" for i, u in enumerate(t["utterances"])]
+    return "\n".join(lines) + "\n"
+
+
+def write_examples(labels_path: Path, windows_path: Path, window: str, out: Path) -> None:
+    """Reviewed spans and skips of one pilot window, as the proposers' JSON lines with their utterance."""
+    lab = json.loads(labels_path.read_text(encoding="utf-8"))["windows"][window]
+    utts = next(w for w in json.loads(windows_path.read_text(encoding="utf-8")) if str(w["window"]) == window)["utterances"]
+    by_u: dict[int, list] = {}
+    for sp in lab["spans"]:
+        by_u.setdefault(sp["u"], []).append({k: sp[k] for k in ("text", "aspect", "risk", "rules", "product", "flags", "why", "refs")})
+    skips = {}
+    for rng, code in lab["skips"].items():
+        a, _, b = rng.partition("-")
+        for i in range(int(a), int(b or a) + 1):
+            skips[i] = code
+    lines = ["# Ví dụ đã duyệt (vòng thử, cửa sổ CH23, guideline v2)", "",
+             "Mỗi ví dụ: câu nói, rồi dòng JSON mà người đề xuất ghi cho câu đó.", ""]
+    shown_codes, seen, shown = set(), {}, 0
+    for i, u in enumerate(utts):
+        if i in by_u:  # at most two examples of each kind of decision, to keep the file short
+            kinds = {(sp["risk"], tuple(sp["rules"]), sp["aspect"]) for sp in by_u[i]}
+            if all(seen.get(k, 0) >= 2 for k in kinds):
+                continue
+            for k in kinds:
+                seen[k] = seen.get(k, 0) + 1
+            line = {"u": i, "spans": by_u[i]}
+        elif i in skips and skips[i] not in shown_codes:  # one example per skip code
+            shown_codes.add(skips[i])
+            line = {"u": i, "skip": skips[i]} | ({"note": lab["skip_notes"][str(i)]} if str(i) in lab.get("skip_notes", {}) else {})
+        else:
+            continue
+        lines += [f"Câu {i}: {u['text']}", json.dumps(line, ensure_ascii=False), ""]
+        shown += 1
+    lines += ["Đoạn sản phẩm của cửa sổ này:", json.dumps({"segments": lab["segments"]}, ensure_ascii=False)]
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"wrote {out}: {shown} examples ({len(shown_codes)} of them skips)")
 
 
 def api(path: str, payload: dict | list | None = None, method: str | None = None) -> dict:
@@ -196,6 +245,11 @@ def main() -> None:
     b.add_argument("--first", type=int, default=0)
     b.add_argument("--count", type=int, default=4)
     b.add_argument("--out", type=Path, required=True)
+    e = sub.add_parser("examples")
+    e.add_argument("--labels", type=Path, default=Path("data/labeling/pilot/claude_labels.json"))
+    e.add_argument("--windows", type=Path, default=Path("data/labeling/pilot/windows.json"))
+    e.add_argument("--window", default="1", help="a train window of the pilot (CH23)")
+    e.add_argument("--out", type=Path, default=LABELING / "examples_v2.md")
     p = sub.add_parser("push")
     p.add_argument("tasks", type=Path)
     p.add_argument("--title", required=True)
@@ -212,6 +266,8 @@ def main() -> None:
         else:
             chosen = [w for w in chosen if w["split"] == args.split][args.first:args.first + args.count]
         build_batch(chosen, args.out)
+    elif args.cmd == "examples":
+        write_examples(args.labels, args.windows, args.window, args.out)
     else:
         push(args.tasks, args.title, args.config)
 
