@@ -24,6 +24,7 @@ SKIN = (r"(?:mụn|nám|tàn nhang|viêm da|viêm nang lông|chàm|nấm|dị �
         r"hắc lào|sẹo|thâm|rôm sảy|hôi nách)")
 EFFECT = (r"(?:trắng|sáng|mờ|giảm|hết|khỏi|lành|căng|mịn|đều màu|ẩm|nếp nhăn|thâm|nám|mụn|lỗ chân lông|"
           r"che|khuyết điểm|bóng|hồng|mềm|sạch)")
+AGING = r"lão h(?:óa|oá)"  # both tone placements occur in PhoWhisper output ("trẻ hoá")
 PRICE = r"(?:giá|sale|giảm giá|off|khuyến mãi|voucher|mã giảm|nghìn|ngàn|\dk\b|trăm ka|đồng)"
 NEGATION = re.compile(r"(?:không|chẳng|chả|chưa|đâu có|không phải là|không phải)\s+(?:\w+\s+)?$")
 EXCLUDE_WINDOW = 30  # e.g. "giảm bảy mươi phần trăm" next to a price is a discount (R08), not an effect (R03)
@@ -60,18 +61,26 @@ RULES: tuple[Rule, ...] = (
           rf"{SKIN}(?:\s+\w+){{0,3}}\s+(?:dứt điểm|tận gốc|khỏi hẳn|hết hẳn)",
           r"diệt (?:nấm|virus|vi rút)", r"giảm dị ứng", r"tác dụng tê", r"giảm sưng", r"phù nề",
           r"(?:giảm|kháng|chống|tiêu) viêm",  # "hỗ trợ giảm viêm mụn" too: guideline v2, Q7
+          # removing the condition (guideline v3); blackheads are cleansing ("làm sạch nhân mụn"), not R01
+          r"(?:bóc tách|bốc tách|đào thải|loại bỏ|đánh bay|tiêu diệt)\s+(?:\w+\s+){0,2}(?:nám|mụn(?! đầu đen| cám))",
           r"(?:là|như|thay(?: thế)?(?: được)?(?: cho)?) (?:thuốc|kháng sinh)\b")),
     Rule("R02", VI_PHAM, "CONG_DUNG", "TT 06/2011 Phụ lục 03-MP; NĐ 342/2025 Điều 4 khoản 2",
          (r"vĩnh viễn", r"tái tạo cấu trúc", r"đảo ngược (?:quá trình )?lão hóa", r"xóa (?:sạch )?sẹo",
           r"(?:giảm|tan|đốt) mỡ", r"giảm béo", r"giảm cân", r"(?:săn chắc|nở|tăng size) (?:vòng một|ngực)",
-          r"săn chắc cơ thể", r"giảm kích thước")),
+          r"săn chắc cơ thể", r"giảm kích thước",
+          # Phụ lục 03-MP: "Ngăn chặn, làm giảm hoặc làm đảo ngược ... sự thoái hóa do tuổi tác" (guideline v3)
+          rf"(?:chống|ngăn ngừa|ngừa|ngăn chặn|làm chậm|đẩy lùi|giảm)(?: lại)?(?: quá trình)? {AGING}", r"trẻ h(?:óa|oá)",
+          r"(?:giảm|xóa|xoá)(?: thiểu)?(?:\s+\w+){0,2}\s+(?:nếp nhăn|vết nhăn)")),
     Rule("R03", CAN_CAN_CU, "CONG_DUNG",
          "Luật QC Điều 19 khoản 1; NĐ 342/2025 Điều 4 khoản 2; Luật TMĐT Điều 24 khoản 4",
          (rf"(?:sau|chỉ sau|trong(?: vòng)?|chỉ|mất)\s+(?:có\s+)?{NUM}\s+(?:ngày|tuần|tháng|lần|buổi)(?:\s+\w+){{0,4}}\s+{EFFECT}",
           rf"{EFFECT}(?:\s+\w+){{0,4}}\s+(?:sau|chỉ sau|trong vòng)\s+{NUM}\s+(?:ngày|tuần|tháng)",
           rf"(?:giảm|mờ|trắng|sáng|cải thiện|tăng|che|hết|loại bỏ|khỏi)(?:\s+\w+){{0,3}}\s+{PERCENT}",
           rf"{PERCENT}\s+(?:thâm|nám|mụn|nếp nhăn|khuyết điểm|lỗ chân lông|tàn nhang|độ ẩm)",
-          r"tức thì", r"ngay (?:từ )?lần đầu", r"hiệu quả (?:ngay|liền)", r"thấy (?:liền|ngay) "),
+          r"tức thì", r"ngay (?:từ )?lần đầu", r"hiệu quả (?:ngay|liền)", r"thấy (?:liền|ngay) ",
+          # guideline v3: "hoàn toàn" is 100% of an effect; "xài tới đâu trắng tới đó" is an instant effect
+          r"(?:phục hồi|sạch|trắng|mờ|hết|loại bỏ|cải thiện|biến mất|lành)(?: \w+)? hoàn toàn",
+          r"hoàn toàn (?:phục hồi|sạch|trắng|hết|loại bỏ|biến mất|cải thiện)", r"(?:xài|sài|dùng|sử dụng|thoa|bôi) (?:tới|đến) đâu"),
          exclude=PRICE),
     Rule("R04", CAN_CAN_CU, "*", "Luật QC Điều 8 khoản 11; NĐ 87/2026 Điều 50 khoản 2 điểm a",
          ((r"(?:tốt|đẹp|xịn|ngon|hot|chất|hiệu quả|an toàn|lành|mịn|thơm|đỉnh|bán chạy|nổi tiếng|uy tín|chuẩn|"
@@ -99,8 +108,9 @@ RULES: tuple[Rule, ...] = (
           r"(?:ai|da nào|mọi người|người nào) (?:dùng|xài|sử dụng) cũng (?:được|ok)", r"mọi loại da",
           r"tất cả (?:các )?loại da", r"(?:bà|mẹ) bầu", r"cho con bú",
           r"(?:trẻ em|em bé|trẻ sơ sinh) (?:dùng|xài|sử dụng) (?:được|thoải mái)", r"không (?:gây )?(?:hại|độc)",
-          r"không (?:có |chứa )?(?:corticoid|chì|thủy ngân|kim loại nặng)"),
-         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc)", negatable=False),
+          r"không (?:có |chứa )?(?:corticoid|chì|thủy ngân|kim loại nặng)",
+          r"hoàn toàn không (?:bị |gây )?(?:kích ứng|mỏng đỏ|châm chích|bào mòn|rát|hại|độc)"),  # guideline v3
+         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc|hoàn toàn không)", negatable=False),
     Rule("R08", CAN_CAN_CU, "GIA",
          "Luật QC Điều 8 khoản 9, 11; Luật TMĐT Điều 24 khoản 4; NĐ 81/2018 (hợp nhất 55/VBHN-BCT) Điều 10",
          (r"giá gốc", r"giá niêm yết", r"giá thị trường", r"giá (?:ngoài|bên ngoài|ở ngoài) ", r"rẻ nhất", r"rẻ hơn",
@@ -126,9 +136,9 @@ RULES: tuple[Rule, ...] = (
     Rule("R12", CAN_CAN_CU, "CONG_DUNG",
          "NĐ 342/2025 Điều 4 khoản 2 (phù hợp tính năng, công dụng đã công bố); thêm theo guideline v1",
          (r"(?:làm )?mờ (?:vết )?(?:thâm|nám|tàn nhang|sẹo|nếp nhăn)", r"dưỡng trắng", r"làm trắng", r"trắng da",
-          r"trắng sáng", r"bật tông", r"nâng tông", r"giảm (?:mụn|thâm|nám|nếp nhăn|dầu|bã nhờn|lỗ chân lông)",
-          r"ngừa (?:mụn|thâm|nám|lão hóa)", r"kiềm dầu", r"se khít", r"thu nhỏ lỗ chân lông", r"chống lão hóa",
-          r"trẻ hóa", r"(?:giảm|xóa) nếp nhăn", r"căng bóng", r"phục hồi (?:da|hàng rào)", r"tái tạo da",
+          r"trắng sáng", r"bật tông", r"nâng tông", r"giảm (?:mụn|thâm|nám|dầu|bã nhờn|lỗ chân lông)",
+          r"ngừa (?:mụn|thâm|nám)", r"kiềm dầu", r"se khít", r"thu nhỏ lỗ chân lông",
+          r"trông (?:trẻ|săn chắc)", r"căng bóng",  # aging claims are R02 since guideline v3; appearance stays here r"phục hồi (?:da|hàng rào)", r"tái tạo da",
           r"sáng da", r"đều màu da")),
 )
 LEVEL_ORDER = {VI_PHAM: 2, CAN_CAN_CU: 1}

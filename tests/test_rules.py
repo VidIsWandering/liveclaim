@@ -36,6 +36,22 @@ def test_guideline_v2_decisions():
     assert "R08" not in rules_of("món nào cũng đắt tiền lắm")
 
 
+def test_guideline_v3_decisions():
+    # Phụ lục 03-MP rejects preventing, reducing or reversing aging: R02; appearance wording stays R12.
+    assert "R02" in rules_of("hỗ trợ chẻ hoá da và giảm thiểu những cái nếp nhăn")
+    assert "R02" in rules_of("kem chống lão hóa cho da")
+    assert "R02" in rules_of("giúp cho da săn chắc da trẻ hóa da luôn")
+    assert rules_of("giúp da trông trẻ hơn") == {"R12"}
+    assert rules_of("làm mờ nếp nhăn") == {"R12"}
+    # Removing a listed condition is R01; removing blackheads is cleansing.
+    assert "R01" in rules_of("nó bốc tách nám trên cái bề mặt da")
+    assert "R01" not in rules_of("giúp loại bỏ mụn đầu đen")
+    # "hoàn toàn" is 100% of an effect (R03) or absolute safety (R07); instant whitening is R03.
+    assert "R03" in rules_of("nó phục hồi hoàn toàn trên cái bề mặt da")
+    assert "R03" in rules_of("mấy chị xài tới đâu thì cái da của mình nó sáng tới đó")
+    assert "R07" in rules_of("da của mình nó sẽ hoàn toàn không bị mỏng đỏ")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")
