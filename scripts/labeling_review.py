@@ -97,10 +97,20 @@ def md(text: str) -> str:
     return "\n".join(out)
 
 
+def locate(text: str, span: dict) -> int:
+    """Start of the span in the utterance; "nth" (1-based) picks a later occurrence of the same words."""
+    a = -1
+    for _ in range(span.get("nth", 1)):
+        a = text.find(span["text"], a + 1)
+        if a < 0:
+            raise ValueError(f"«{span['text']}» does not occur {span.get('nth', 1)} times")
+    return a
+
+
 def highlight(text: str, spans: list[dict]) -> str:
     pos, parts = 0, []
-    for s in sorted(spans, key=lambda s: text.index(s["text"])):
-        a = text.index(s["text"])
+    for s in sorted(spans, key=lambda s: locate(text, s)):
+        a = locate(text, s)
         parts.append(html.escape(text[pos:a]))
         parts.append(f'<mark class="{RISK_CLASS[s["risk"]]}" title="{s["id"]}">{html.escape(s["text"])}'
                      f'<sub>{s["id"]}</sub></mark>')
@@ -156,7 +166,7 @@ def validate(windows: list[dict], labels: dict) -> list[str]:
                 problems.append(f"{where}: utterance index out of range")
                 continue
             with_span.add(u)
-            if sp.get("text", "") not in utts[u]["text"] or not sp.get("text"):
+            if not sp.get("text") or utts[u]["text"].count(sp["text"]) < sp.get("nth", 1):
                 problems.append(f"{where}: span text is not in the utterance")
             if sp.get("aspect") not in ASPECTS:
                 problems.append(f"{where}: unknown aspect {sp.get('aspect')}")
@@ -200,13 +210,21 @@ def engine_view(text: str) -> tuple[str | None, list[str]]:
     return top.level, sorted({h.rule for h in hits})
 
 
-def review_reason(sp: dict, batch: str) -> str | None:
-    """Why a span is in the selective review, or None."""
+AUDIT_NEED = {"fix": "Claude Opus sửa", "add": "Claude Opus thêm", "product": "Claude Opus đổi sản phẩm"}
+
+
+def review_reason(sp: dict, batch: str, review: str = "selective") -> str | None:
+    """Why a span is in the selective or audit review, or None.
+
+    Audit review (agreed 19/10/2026): Claude Opus has checked every span, so the reviewer sees its
+    corrections, the VI_PHAM spans and the 20% sample; the rule engine is not a reason any more."""
+    if review == "audit" and (kind := sp.get("audit", {}).get("kind")) in AUDIT_NEED:
+        return AUDIT_NEED[kind]
     if "UNSURE" in sp["flags"]:
         return "UNSURE"
     if sp["risk"] == "VI_PHAM":
         return "VI_PHAM"
-    level, rules = engine_view(sp["text"])
+    level, rules = engine_view(sp["text"]) if review == "selective" else (None, [])
     if level and (LEVEL_ORDER[level] != LEVEL_ORDER[sp["risk"]] or not set(rules) & set(sp["rules"])):
         return f"rule engine: {level} ({', '.join(rules)})"
     if zlib.crc32(f"{batch}/{sp['id']}".encode()) % SAMPLE_EVERY == 0:
@@ -214,9 +232,21 @@ def review_reason(sp: dict, batch: str) -> str | None:
     return None
 
 
+def audit_note(sp: dict) -> str:
+    a = sp.get("audit")
+    if not a:
+        return ""
+    before = {"fix": f"Sonnet đề xuất: {a.get('before', '')}", "product": f"Sonnet đề xuất mã {a.get('before', '')}",
+              "add": "Sonnet không gán span này"}.get(a["kind"], "")
+    why = a["why"] if a["kind"] in ("product", "resolve") else ""  # a corrected or added span shows its own reason above
+    return (f'<div class=aud><b>Claude Opus</b>: {html.escape(before)}{". " if before and why else ""}'
+            f'{html.escape(why)}</div>')
+
+
 def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
     windows = json.loads((d / "windows.json").read_text(encoding="utf-8"))
-    labels = json.loads((d / "claude_labels.json").read_text(encoding="utf-8"))
+    audited = (d / "audited_labels.json").exists() and review == "audit"
+    labels = json.loads((d / ("audited_labels.json" if audited else "claude_labels.json")).read_text(encoding="utf-8"))
     codes = labels["skip_codes"]
     windows = [w for w in windows if (lab := labels["windows"].get(str(w["window"]))) and (lab["spans"] or lab["skips"])]  # not proposed yet: left out
     problems = validate(windows, labels)
@@ -230,9 +260,9 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
         by_u: dict[int, list] = {}
         for n, s in enumerate(lab["spans"], 1):
             s["id"] = f"W{k}-{n:02d}"
-            if not (isinstance(s.get("u"), int) and 0 <= s["u"] < len(utts) and s.get("text") and s["text"] in utts[s["u"]]["text"]):
+            if not (isinstance(s.get("u"), int) and 0 <= s["u"] < len(utts) and s.get("text") and utts[s["u"]]["text"].count(s["text"]) >= s.get("nth", 1)):
                 continue  # listed in problems; left off the page so the rest still renders
-            s["need"] = review_reason(s, d.name) if review == "selective" else "all"
+            s["need"] = review_reason(s, d.name, review) if review in ("selective", "audit") else "all"
             s["badge"] = f' <span class=need>Cần duyệt: {html.escape(s["need"])}</span>' if s["need"] not in (None, "all") else ""
             need_total += bool(s["need"])
             by_u.setdefault(s["u"], []).append(s)
@@ -252,7 +282,7 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
                     f'{" · " + ", ".join(s["rules"]) if s["rules"] else ""} · {s["product"]}'
                     f'{"".join(f" <span class=flag>{f}</span>" for f in s["flags"])}'
                     f'{s["badge"]}</div>'
-                    f'<div class=why>{html.escape(s["why"])}</div><div class=refs>Căn cứ: {ref_links(s["refs"])}</div>'
+                    f'<div class=why>{html.escape(s["why"])}</div>{audit_note(s)}<div class=refs>Căn cứ: {ref_links(s["refs"])}</div>'
                     '<div class=rv><label><input type=radio name="r-' + s["id"] + '" value="ok"> Đồng ý</label>'
                     '<label><input type=radio name="r-' + s["id"] + '" value="fix"> Cần sửa</label>'
                     '<label><input type=radio name="r-' + s["id"] + '" value="unsure"> Phân vân</label>'
@@ -263,7 +293,7 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
             else:
                 code = skip_of.get(i, "?")
                 note = lab.get("skip_notes", {}).get(str(i), "")
-                level, rules = engine_view(u["text"]) if review == "selective" and code not in ("AO_GIAC", "KHONG_RO") else (None, [])
+                level, rules = engine_view(u["text"]) if review in ("selective", "audit") and code not in ("AO_GIAC", "KHONG_RO") else (None, [])
                 check = ""
                 if level:  # a skipped utterance with a rule cue: the reviewer confirms the skip
                     sid = f"W{k}-c{i:03d}"
@@ -303,15 +333,21 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
     appendix.append("</section>")
 
     findings = labels.get("findings", [])
-    find_html = "".join(f"<li><b>{html.escape(f['id'])}</b>: {html.escape(f['text'])}</li>" for f in findings)
+    find_html = "".join(f"<li><b>{html.escape(f['id'])}</b>: {html.escape(f['text'])}"
+                        + (f"<div class=aud><b>Đã chốt</b>: {html.escape(f['answer'])}</div>" if f.get("answer") else "")
+                        + "</li>" for f in findings)
     legend = "".join(f"<tr><td><span class=code>{c}</span></td><td>{html.escape(v[0])}</td><td>{ref_links([v[1]])}</td></tr>"
                      for c, v in codes.items())
     pilot = d.name == "pilot"
     title = "Duyệt nhãn vòng thử" if pilot else f"Duyệt nhãn đợt {d.name}"
     nav = "".join(f'<a href="#w{w["window"]}">Đoạn {w["window"]}</a>' for w in windows)
-    mode = ("Duyệt có chọn lọc: chỉ bắt buộc các mục có nhãn <span class=need>Cần duyệt</span> "
-            f"({need_total} mục); các span khác có thể bỏ qua, nhưng ghi lại nếu thấy sai." if review == "selective"
-            else "Duyệt toàn bộ: mọi span đều cần chọn.")
+    mode = {"selective": "Duyệt có chọn lọc: chỉ bắt buộc các mục có nhãn <span class=need>Cần duyệt</span> "
+                         f"({need_total} mục); các span khác có thể bỏ qua, nhưng ghi lại nếu thấy sai.",
+            "audit": "Claude Opus đã duyệt từng span trước. Chỉ bắt buộc các mục có nhãn <span class=need>Cần duyệt</span> "
+                     f"({need_total} mục): chỗ Claude sửa hay thêm (có ghi nhãn Sonnet đề xuất trước đó), span VI_PHAM, "
+                     "câu bị bỏ qua mà rule engine thấy dấu hiệu, và mẫu ngẫu nhiên 20% các span Claude đồng ý, dùng để đo "
+                     "tỷ lệ sai còn sót. Các span khác có thể bỏ qua, nhưng ghi lại nếu thấy sai.",
+            }.get(review, "Duyệt toàn bộ: mọi span đều cần chọn.")
     prob = ("<div class=prob><b>Kiểm tra tự động thấy vấn đề, tôi sẽ sửa trước khi dùng nhãn:</b><ul>"
             + "".join(f"<li>{html.escape(x)}</li>" for x in problems) + "</ul></div>") if problems else ""
     page = TEMPLATE.format(
@@ -334,7 +370,7 @@ th{{font-size:13px;color:var(--mut)}} td.n,td.t{{white-space:nowrap;color:var(--
 mark{{color:inherit;border-radius:3px;padding:0 2px}} mark.vp,.pill.vp{{background:var(--vp)}} mark.cc,.pill.cc{{background:var(--cc)}} mark.kr,.pill.kr{{background:var(--kr)}}
 mark sub{{font-size:10px;color:var(--mut);margin-left:2px}} .pill{{border-radius:9px;padding:0 6px;font-size:12px}}
 .dec{{border-bottom:1px dashed var(--line);padding:4px 0 8px;margin-bottom:6px}} .dec:last-child{{border:0}} .why{{margin:3px 0}}
-.refs{{font-size:12.5px;color:var(--mut)}} .flag{{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 4px}}
+.refs{{font-size:12.5px;color:var(--mut)}} .aud{{font-size:13px;margin:3px 0;padding:2px 6px;border-left:3px solid var(--acc)}} .flag{{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 4px}}
 .code{{font-family:ui-monospace,monospace;font-size:12px;background:var(--line);border-radius:4px;padding:0 4px}} tr.skip td.x{{color:var(--mut)}}
 .rv{{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;margin-top:4px}} .rv .note{{flex:1;min-width:180px;padding:3px 6px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px}}
 .dec.ok{{opacity:.6}} .dec.fix{{outline:2px solid #d9534f;outline-offset:2px}} .dec.unsure{{outline:2px solid #e0a800;outline-offset:2px}}
@@ -410,11 +446,13 @@ paint();
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("dir", type=Path)
-    ap.add_argument("--review", choices=["all", "selective"],
-                    help="default: selective when every window of the batch is a train window, else all")
+    ap.add_argument("--review", choices=["all", "selective", "audit"],
+                    help="default: audit when <dir>/audited_labels.json exists (scripts/apply_audit.py), "
+                         "else selective when every window of the batch is a train window, else all")
     args = ap.parse_args()
     windows = json.loads((args.dir / "windows.json").read_text(encoding="utf-8"))
-    review = args.review or ("selective" if all(w.get("split") == "train" for w in windows) else "all")
+    review = args.review or ("audit" if (args.dir / "audited_labels.json").exists()
+                             else "selective" if all(w.get("split") == "train" for w in windows) else "all")
     page, problems = build(args.dir, review)
     out = args.dir / "review.html"
     out.write_text(page, encoding="utf-8")

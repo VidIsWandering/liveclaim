@@ -1,14 +1,15 @@
 # Propose ViLiveClaim labels for a batch of windows (layers A and B)
 
 You label 10-minute windows of Vietnamese TikTok skincare livestreams for the ViLiveClaim dataset.
-The project owner reviews every proposal on a review page, so make each decision easy to check:
+Claude Opus then checks every proposal and the project owner reviews its corrections on a review page,
+so make each decision easy to check:
 a short reason in Vietnamese and exact references. Write no other file than your window's
 proposals file.
 
 ## Read first, with the Read tool
 
-1. `docs/annotation-guideline.md`: guideline v2, the only definition of the labels. Follow it
-   exactly, including every point marked (v2), the rule table and the table of basic functions in
+1. `docs/annotation-guideline.md`: guideline v3, the only definition of the labels. Follow it
+   exactly, including every point marked (v2) and (v3), the rule table and the table of basic functions in
    section 2.4.
 2. `data/labeling/examples_v2.md`: reviewed decisions of a pilot window, approved by the reviewer,
    written in the line format you will write. Use them for style and granularity.
@@ -49,14 +50,16 @@ gets your best label, the flag `UNSURE`, and a finding.
   each real gap in the guideline, a line `{"window": 1, "finding": "<question, Vietnamese>"}`.
   To correct a line, append a new line for the same `u`: the last one wins. Never rewrite the file.
 - When all utterances are written, run
-  `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v2"`.
+  `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v3"`.
   It writes `claude_labels.json` and prints problems; append corrections until it prints `OK`.
 
 ## Decisions
 
 - **Coverage**: every utterance index `0 … n−1` of the window has spans or one skip code, never both.
 - **Span text**: copy it character for character from the utterance, ASR errors included; the
-  review page finds it by string match. Spans of one utterance do not overlap.
+  review page finds it by string match. Spans of one utterance do not overlap. When the same words
+  occur again in the utterance and are a claim again, label that occurrence too with `"nth": 2`
+  (3 for the third…) in the span.
 - **Span extent** (HD2.2): the shortest stretch that covers the predicate and its object, with the
   degree, numbers, time, negation and conditions that decide the risk; trim fillers and calls to
   viewers only at the two ends. Split claims of different aspects or risk levels; merge a list
