@@ -127,7 +127,8 @@ def apply(batch: Path, audit_name: str = "audit_opus.jsonl") -> tuple[dict, list
                 errors.append(f"{where}: no span with product {a['old_product']}")
             for s in hit:
                 s["product"] = a["new_product"]
-                s["audit"] = {"kind": "product", "before": a["old_product"], "why": a["why"]}
+                if s.get("audit", {}).get("kind") not in ("fix", "add"):  # a corrected span is reviewed with its new product
+                    s["audit"] = {"kind": "product", "before": a["old_product"], "why": a["why"]}
         elif kind == "segments":
             frm = [list(x[:3]) for x in a["from"]]
             seg = [list(x[:3]) for x in lab["segments"]]

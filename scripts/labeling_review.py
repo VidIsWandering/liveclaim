@@ -232,14 +232,26 @@ def engine_view(text: str) -> tuple[str | None, list[str]]:
 
 
 AUDIT_NEED = {"fix": "Claude Opus sửa", "add": "Claude Opus thêm", "product": "Claude Opus đổi sản phẩm"}
+BULK_MIN = 5  # this many spans of a window moved from one product to the same other one: reviewed as one item
 
 
-def review_reason(sp: dict, batch: str, review: str = "selective") -> str | None:
+def bulk_moves(spans: list[dict]) -> dict[tuple[str, str], list[dict]]:
+    """Product changes the audit made to many spans at once (a whole segment on the wrong catalog entry)."""
+    moves: dict[tuple[str, str], list[dict]] = {}
+    for s in spans:
+        if s.get("audit", {}).get("kind") == "product":
+            moves.setdefault((s["audit"]["before"], s["product"]), []).append(s)
+    return {k: v for k, v in moves.items() if len(v) >= BULK_MIN}
+
+
+def review_reason(sp: dict, batch: str, review: str = "selective", bulk: frozenset = frozenset()) -> str | None:
     """Why a span is in the selective or audit review, or None.
 
     Audit review (agreed 19/10/2026): Claude Opus has checked every span, so the reviewer sees its
-    corrections, the VI_PHAM spans and the 20% sample; the rule engine is not a reason any more."""
-    if review == "audit" and (kind := sp.get("audit", {}).get("kind")) in AUDIT_NEED:
+    corrections, the VI_PHAM spans and the 20% sample; the rule engine is not a reason any more.
+    A product change in `bulk` (see bulk_moves) is reviewed once for the whole move."""
+    kind = sp.get("audit", {}).get("kind")
+    if review == "audit" and kind in AUDIT_NEED and not (kind == "product" and (sp["audit"]["before"], sp["product"]) in bulk):
         return AUDIT_NEED[kind]
     if "UNSURE" in sp["flags"]:
         return "UNSURE"
@@ -279,11 +291,12 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
         lab = labels["windows"][k]
         utts = w["utterances"]
         by_u: dict[int, list] = {}
+        moves = bulk_moves(lab["spans"]) if review == "audit" else {}
         for n, s in enumerate(lab["spans"], 1):
             s["id"] = f"W{k}-{n:02d}"
             if not (isinstance(s.get("u"), int) and 0 <= s["u"] < len(utts) and s.get("text") and utts[s["u"]]["text"].count(s["text"]) >= s.get("nth", 1)):
                 continue  # listed in problems; left off the page so the rest still renders
-            s["need"] = review_reason(s, d.name, review) if review in ("selective", "audit") else "all"
+            s["need"] = review_reason(s, d.name, review, frozenset(moves)) if review in ("selective", "audit") else "all"
             s["badge"] = f' <span class=need>Cần duyệt: {html.escape(s["need"])}</span>' if s["need"] not in (None, "all") else ""
             need_total += bool(s["need"])
             by_u.setdefault(s["u"], []).append(s)
@@ -303,6 +316,15 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
             f"<div class=why>{html.escape(catalog_line(c))}</div>") for c in lab.get("catalog_add", []))
         need_total += len(lab.get("catalog_add", []))
         added = f"<h3>Sản phẩm thêm vào danh mục (HD1.1)</h3>{added}" if added else ""
+        bulk = ""
+        for (old, new), group in moves.items():
+            need_total += 1
+            bulk += review_block(
+                f"W{k}-m{old}-{new}", f"<span class=need>Cần duyệt: Claude Opus đổi {old} → {new} cho {len(group)} span</span>",
+                f"<div class=aud><b>Claude Opus</b>: {html.escape(group[0]['audit']['why'])}</div>"
+                f"<div class=why>Câu: {', '.join(str(s['u']) for s in group)}. Từng span vẫn ghi mã cũ ở dòng Claude Opus; "
+                "chỉ cần đánh dấu span nào không thuộc " + html.escape(new) + ".</div>")
+        added += f"<h3>Đổi sản phẩm hàng loạt</h3>{bulk}" if bulk else ""
         skip_of = skip_ranges(lab["skips"])
         seg_rows = "".join(f"<tr><td>{a}–{b}</td><td><b>{c}</b></td><td>{html.escape(why)}</td></tr>"
                            for a, b, c, why in lab["segments"])

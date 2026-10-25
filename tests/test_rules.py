@@ -72,6 +72,15 @@ def test_guideline_v5_decisions():
     assert rules_of("giảm thâm nám") == {"R12"}
 
 
+def test_guideline_v6_decisions():
+    # "Không bao giờ" with an effect is absolute like "hoàn toàn": R03; with safety: R07.
+    assert "R03" in rules_of("bôi tới ba lớp không bao giờ vân vẹt")
+    assert "R03" in rules_of("cho vào nước không bao giờ trôi")
+    assert "R07" in rules_of("da nhạy cảm dùng không bao giờ bị kích ứng")
+    # A feel on the skin stays a description.
+    assert "R03" not in rules_of("thấm nhanh không bao giờ dính")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")

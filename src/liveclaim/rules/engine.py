@@ -83,7 +83,9 @@ RULES: tuple[Rule, ...] = (
           r"tức thì", r"ngay (?:từ )?lần đầu", r"hiệu quả (?:ngay|liền)", r"thấy (?:liền|ngay) ",
           # guideline v3: "hoàn toàn" is 100% of an effect; "xài tới đâu trắng tới đó" is an instant effect
           r"(?:phục hồi|sạch|trắng|mờ|hết|loại bỏ|cải thiện|biến mất|lành)(?: \w+)? hoàn toàn",
-          r"hoàn toàn (?:phục hồi|sạch|trắng|hết|loại bỏ|biến mất|cải thiện)", r"(?:xài|sài|dùng|sử dụng|thoa|bôi) (?:tới|đến) đâu"),
+          r"hoàn toàn (?:phục hồi|sạch|trắng|hết|loại bỏ|biến mất|cải thiện)", r"(?:xài|sài|dùng|sử dụng|thoa|bôi) (?:tới|đến) đâu",
+          # guideline v6: "không bao giờ" with an effect is absolute like "hoàn toàn"; with a feel on the skin it is a description
+          r"không (?:bao giờ|một (?:tí|chút) nào)(?: bị)? (?:trôi|lem|vằn vện|vân vẹt|loang|lộ|xuống tông|bết|tái lại|mọc lại)"),
          exclude=PRICE),
     Rule("R04", CAN_CAN_CU, "*", "Luật QC Điều 8 khoản 11; NĐ 87/2026 Điều 50 khoản 2 điểm a",
          ((r"(?:tốt|đẹp|xịn|ngon|hot|chất|hiệu quả|an toàn|lành|mịn|thơm|đỉnh|bán chạy|nổi tiếng|uy tín|chuẩn|"
@@ -112,8 +114,8 @@ RULES: tuple[Rule, ...] = (
           r"tất cả (?:các )?loại da", r"(?:bà|mẹ) bầu", r"cho con bú",
           r"(?:trẻ em|em bé|trẻ sơ sinh) (?:dùng|xài|sử dụng) (?:được|thoải mái)", r"không (?:gây )?(?:hại|độc)",
           r"không (?:có |chứa )?(?:corticoid|chì|thủy ngân|kim loại nặng)",
-          r"hoàn toàn không (?:bị |gây )?(?:kích ứng|mỏng đỏ|châm chích|bào mòn|rát|hại|độc)"),  # guideline v3
-         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc|hoàn toàn không)", negatable=False),
+          r"(?:hoàn toàn không|không bao giờ) (?:bị |gây )?(?:kích ứng|mỏng đỏ|châm chích|bào mòn|rát|hại|độc)"),  # guideline v3, v6
+         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc|hoàn toàn không|không bao giờ)", negatable=False),
     Rule("R08", CAN_CAN_CU, "GIA",
          "Luật QC Điều 8 khoản 9, 11; Luật TMĐT Điều 24 khoản 4; NĐ 81/2018 (hợp nhất 55/VBHN-BCT) Điều 10",
          (r"giá gốc", r"giá niêm yết", r"giá thị trường", r"giá (?:ngoài|bên ngoài|ở ngoài) ", r"rẻ nhất", r"rẻ hơn",
