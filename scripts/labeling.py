@@ -3,7 +3,8 @@
     uv run python scripts/labeling.py windows /mnt/d/liveclaim/sessions/CH40_... [...] \
         --per-session 1 --source zipformer --out data/labeling/pilot.jsonl
     uv run python scripts/labeling.py push data/labeling/pilot.jsonl --title "ViLiveClaim A+B pilot"
-    uv run python scripts/labeling.py batch --split train --first 0 --count 2 --out data/labeling/main/b00
+    uv run python scripts/labeling.py batch --ids CH02_20261012T123024Z_t0923 CH90_20261017T115205Z_t1740 \
+        --out data/labeling/main/b00
 
 `batch` turns windows chosen by scripts/select_windows.py (dataset/windows.json) into a batch
 directory for proposed labels and the review page (scripts/labeling_review.py): windows.json with

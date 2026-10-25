@@ -63,6 +63,9 @@ RULES: tuple[Rule, ...] = (
           r"(?:giảm|kháng|chống|tiêu) viêm",  # "hỗ trợ giảm viêm mụn" too: guideline v2, Q7
           # removing the condition (guideline v3); blackheads are cleansing ("làm sạch nhân mụn"), not R01
           r"(?:bóc tách|bốc tách|đào thải|loại bỏ|đánh bay|tiêu diệt)\s+(?:\w+\s+){0,2}(?:nám|mụn(?! đầu đen| cám))",
+          # pushing acne out, drying or healing a pimple (guideline v4); "không đẩy mụn" is negated
+          r"đẩy\s+(?:\w+\s+){0,3}mụn", r"(?:gom|làm khô)\s+(?:\w+\s+){0,2}c[ồòo]i\s+mụn",
+          r"làm lành\s+(?:\w+\s+){0,2}mụn",
           r"(?:là|như|thay(?: thế)?(?: được)?(?: cho)?) (?:thuốc|kháng sinh)\b")),
     Rule("R02", VI_PHAM, "CONG_DUNG", "TT 06/2011 Phụ lục 03-MP; NĐ 342/2025 Điều 4 khoản 2",
          (r"vĩnh viễn", r"tái tạo cấu trúc", r"đảo ngược (?:quá trình )?lão hóa", r"xóa (?:sạch )?sẹo",
@@ -137,8 +140,11 @@ RULES: tuple[Rule, ...] = (
          "NĐ 342/2025 Điều 4 khoản 2 (phù hợp tính năng, công dụng đã công bố); thêm theo guideline v1",
          (r"(?:làm )?mờ (?:vết )?(?:thâm|nám|tàn nhang|sẹo|nếp nhăn)", r"dưỡng trắng", r"làm trắng", r"trắng da",
           r"trắng sáng", r"bật tông", r"nâng tông", r"giảm (?:mụn|thâm|nám|dầu|bã nhờn|lỗ chân lông)",
-          r"ngừa (?:mụn|thâm|nám)", r"kiềm dầu", r"se khít", r"thu nhỏ lỗ chân lông",
-          r"trông (?:trẻ|săn chắc)", r"căng bóng",  # aging claims are R02 since guideline v3; appearance stays here r"phục hồi (?:da|hàng rào)", r"tái tạo da",
+          # preventing acne or melasma is R12, not R01 (guideline v4)
+          r"ngừa (?:mụn|thâm|nám)", r"hạn chế\s+(?:\w+\s+){0,2}(?:mụn|thâm|nám)", r"kiềm dầu", r"se khít",
+          r"thu nhỏ lỗ chân lông",
+          # aging claims are R02 since guideline v3; appearance stays here
+          r"trông (?:trẻ|săn chắc)", r"căng bóng", r"phục hồi (?:da|hàng rào)", r"tái tạo da",
           r"sáng da", r"đều màu da")),
 )
 LEVEL_ORDER = {VI_PHAM: 2, CAN_CAN_CU: 1}

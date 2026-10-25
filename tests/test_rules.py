@@ -50,6 +50,18 @@ def test_guideline_v3_decisions():
     assert "R03" in rules_of("nó phục hồi hoàn toàn trên cái bề mặt da")
     assert "R03" in rules_of("mấy chị xài tới đâu thì cái da của mình nó sáng tới đó")
     assert "R07" in rules_of("da của mình nó sẽ hoàn toàn không bị mỏng đỏ")
+    # Recovery and renewal stay R12 (these two cues were lost behind a comment in v3).
+    assert rules_of("phục hồi da sau treatment") == {"R12"}
+    assert rules_of("tái tạo da mới") == {"R12"}
+
+
+def test_guideline_v4_decisions():
+    # Pushing acne out and drying a pimple head heal the pimple ("làm lành mụn", Phụ lục 03-MP): R01.
+    assert "R01" in rules_of("nó sẽ đẩy những cái mụn ẩn lên")
+    assert "R01" in rules_of("nó gom cái còi mụn lại và nó sẽ làm khô cái còi mụn")
+    assert "R01" not in rules_of("em này không bị đẩy mụn nha")
+    # Preventing acne or its return is R12: the annex lists treating and healing acne, not preventing it.
+    assert rules_of("giúp da hạn chế vấn đề mụn bị tái lại") == {"R12"}
 
 
 def test_neutral_and_negated_wording_is_left_alone():
