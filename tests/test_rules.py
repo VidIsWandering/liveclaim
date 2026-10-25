@@ -64,6 +64,14 @@ def test_guideline_v4_decisions():
     assert rules_of("giúp da hạn chế vấn đề mụn bị tái lại") == {"R12"}
 
 
+def test_guideline_v5_decisions():
+    # The end of the live is a stated time limit, like "chỉ trong live": R09.
+    assert rules_of("xuống live là hết giá tốt nha") == {"R09"}
+    assert "R09" in rules_of("tắt live thì không còn ưu đãi này")
+    # Melasma is not in Phụ lục 03-MP, so reducing dark spots and melasma stays R12.
+    assert rules_of("giảm thâm nám") == {"R12"}
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")

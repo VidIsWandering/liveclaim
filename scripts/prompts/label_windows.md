@@ -8,8 +8,8 @@ proposals file.
 
 ## Read first, with the Read tool
 
-1. `docs/annotation-guideline.md`: guideline v4, the only definition of the labels. Follow it
-   exactly, including every point marked (v2), (v3) and (v4), the rule table and the table of basic functions in
+1. `docs/annotation-guideline.md`: guideline v5, the only definition of the labels. Follow it
+   exactly, including every point marked (v2), (v3), (v4) and (v5), the rule table and the table of basic functions in
    section 2.4.
 2. `data/labeling/examples_v2.md`: reviewed decisions of a pilot window, approved by the reviewer,
    written in the line format you will write. Use them for style and granularity.
@@ -50,7 +50,7 @@ gets your best label, the flag `UNSURE`, and a finding.
   each real gap in the guideline, a line `{"window": 1, "finding": "<question, Vietnamese>"}`.
   To correct a line, append a new line for the same `u`: the last one wins. Never rewrite the file.
 - When all utterances are written, run
-  `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v4"`.
+  `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v5"`.
   It writes `claude_labels.json` and prints problems; append corrections until it prints `OK`.
 
 ## Decisions

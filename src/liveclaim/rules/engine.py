@@ -123,6 +123,7 @@ RULES: tuple[Rule, ...] = (
          (r"chỉ (?:có |áp dụng )?(?:trong|ở|tại) (?:phiên )?live", r"chỉ (?:có |áp dụng )?(?:trong |cho )?(?:ngày )?(?:hôm nay|tối nay)",
           rf"(?:chỉ còn|còn đúng|còn có|chỉ có) {NUM} (?:suất|hộp|chai|đơn|sản phẩm|set|combo|bộ|tuýp|lọ|slot)",
           r"số lượng có hạn", r"(?:hết|qua|tắt|sau) (?:live|phiên|giờ)(?: này)? (?:là|thì|sẽ) (?:về|lên|tăng|trả)",
+          r"(?:xuống|hết|tắt|qua) (?:live|phiên)(?: này)? (?:là|thì) (?:hết|không còn|mất)",  # v5
           rf"{NUM} phút (?:cuối|nữa thôi)", r"flash sale", r"khung giờ vàng", r"giờ vàng"),
          negatable=False),
     Rule("R10", CAN_CAN_CU, "BAO_HANH_DOI_TRA", "Luật TMĐT Điều 24 khoản 4; Luật QC Điều 8 khoản 9",
