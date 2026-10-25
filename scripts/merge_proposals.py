@@ -10,8 +10,10 @@ file (on 19/10 a single large answer hit the 128k output-token cap twice). Each 
     {"window": 1, "u": 3, "skip": "KEU_GOI", "note": "optional"}
     {"window": 1, "segments": [["00:00", "02:44", "NONE", "reason"], ...]}
     {"window": 1, "finding": "a question about the guideline"}
+    {"window": 1, "catalog": {"code": "X01", "domain": "skincare", "name": "...", "why": "..."}}
+        (HD1.1: a product the seller introduces that is not in the catalog; X01, X02… per window)
 
-For a window and utterance the last line wins, so a correction is appended, never edited in place.
+For a window and utterance (or catalog code) the last line wins, so a correction is appended, never edited in place.
 The skip codes come from the pilot file. Problems found by the review page's checks are printed;
 the exit status is 1 while there are problems.
 """
@@ -39,7 +41,7 @@ def merge(batch: Path, annotator: str, only: str | None = None) -> tuple[dict, l
     errors = []
     for w in windows:
         k = str(w["window"])
-        decisions, segments = {}, []
+        decisions, segments, catalog = {}, [], {}
         path = batch / f"proposals_w{k}.jsonl"
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
         for n, line in enumerate(lines, 1):
@@ -52,12 +54,14 @@ def merge(batch: Path, annotator: str, only: str | None = None) -> tuple[dict, l
                 continue
             if "segments" in r:
                 segments = r["segments"]
+            elif "catalog" in r:
+                catalog[r["catalog"].get("code")] = r["catalog"] | {"by": "Claude Sonnet"}
             elif "finding" in r:
                 labels["findings"].append({"id": f"Q{len(labels['findings']) + 1}", "text": f"W{k}: {r['finding']}"})
             elif isinstance(r.get("u"), int):
                 decisions[r["u"]] = r
             else:
-                errors.append(f"{path.name} line {n}: no u, segments or finding")
+                errors.append(f"{path.name} line {n}: no u, segments, catalog or finding")
         spans, skips, notes = [], {}, {}
         for u in sorted(decisions):
             r = decisions[u]
@@ -67,7 +71,8 @@ def merge(batch: Path, annotator: str, only: str | None = None) -> tuple[dict, l
                 skips[str(u)] = r["skip"]
                 if r.get("note"):
                     notes[str(u)] = r["note"]
-        labels["windows"][k] = {"segments": segments, "spans": spans, "skips": skips, "skip_notes": notes}
+        labels["windows"][k] = {"segments": segments, "spans": spans, "skips": skips, "skip_notes": notes,
+                                "catalog_add": list(catalog.values())}
     checked = [w for w in windows if only is None or str(w["window"]) == only]
     return labels, [e for e in errors if only is None or e.startswith(f"proposals_w{only}.")] + validate(checked, labels)
 

@@ -48,6 +48,9 @@ gets your best label, the flag `UNSURE`, and a finding.
   (utterance in an `OUT_OF_DOMAIN` segment), `NGOAI_LE` (chit-chat not about a product). After the
   utterances, append one line `{"window": 1, "segments": [[from, to, code, reason], ...]}` and, for
   each real gap in the guideline, a line `{"window": 1, "finding": "<question, Vietnamese>"}`.
+  A product the seller introduces that is not in the catalog gets one line
+  `{"window": 1, "catalog": {"code": "X01", "domain": "skincare", "name": "<brand and line as the seller says it>", "why": "<the utterances that introduce it>"}}`
+  (codes `X01`, `X02`… in order).
   To correct a line, append a new line for the same `u`: the last one wins. Never rewrite the file.
 - When all utterances are written, run
   `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v5"`.
@@ -67,7 +70,9 @@ gets your best label, the flag `UNSURE`, and a finding.
 - **Risk** (HD2.4): go through step 1, then 2, then 3, stop at the first match, and put the rule you
   applied in `rules` (empty for `KHONG_RUI_RO`). Basic functions follow the generic product type.
 - **Product** (HD2.5): by default the product of the segment the utterance falls in; another
-  catalog code when the claim is clearly about it; `MULTI` or `UNKNOWN` as in HD2.5.
+  catalog code when the claim is clearly about it; `MULTI` or `UNKNOWN` as in HD2.5. A product the
+  seller introduces that is not in the catalog (HD1.1) gets an `X` code (`catalog` line above),
+  used in segments and spans like a `P` code; `UNKNOWN` only when you cannot tell which product.
 - **Segments** (HD1.2): cover 00:00–10:00 without gaps or overlaps. A segment starts at the earlier
   of the first utterance about the next product and the moment its card is pinned (`pins`). Music
   or silence of 30 seconds or more is `NONE`, even with a card pinned. Products outside the domain

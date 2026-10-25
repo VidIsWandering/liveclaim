@@ -130,6 +130,21 @@ def ref_links(refs: list[str]) -> str:
 ASPECTS = {"CONG_DUNG", "THANH_PHAN_AN_TOAN", "XUAT_XU_CHUNG_NHAN", "GIA", "KHUYEN_MAI", "BAO_HANH_DOI_TRA"}
 RULES = {"R01", "R02", "R03", "R04", "R05", "R06a", "R06b", "R07", "R08", "R09", "R10", "R11", "R12"}
 FLAGS = {"ASR_ERROR", "ASR_UNREADABLE", "UNSURE"}
+DOMAINS = {"skincare", "bodycare", "ngoai_pham_vi"}  # catalog groups (HD1.1)
+
+
+def catalog_line(c: dict) -> str:
+    """A catalog entry added while labeling (HD1.1), as the auditor and the reviewer read it."""
+    return f'{c["code"]} [{c["domain"]}] {c["name"]}: {c["why"]}'
+
+
+def review_block(sid: str, head: str, body: str = "", choices: tuple = ("Đồng ý", "Cần sửa", "Phân vân"),
+                 placeholder: str = "Ghi chú (nên sửa thành gì, vì sao)") -> str:
+    """One required review item that is not a span: a check, a dropped span or a catalog entry."""
+    radios = "".join(f'<label><input type=radio name="r-{sid}" value="{v}"> {c}</label>'
+                     for v, c in zip(("ok", "fix", "unsure"), choices))
+    return (f'<div class="dec" data-id="{sid}" data-need="1"><div class=dh><b>{sid}</b> {head}</div>{body}'
+            f'<div class=rv>{radios}<input class=note placeholder="{placeholder}" data-note="{sid}"></div></div>')
 LEVEL_ORDER = {"KHONG_RUI_RO": 0, "CAN_CAN_CU": 1, "VI_PHAM": 2}
 SAMPLE_EVERY = 5  # 20% sample in selective review
 
@@ -157,7 +172,13 @@ def validate(windows: list[dict], labels: dict) -> list[str]:
         if lab is None:
             problems.append(f"W{k}: no labels")
             continue
-        utts, products = w["utterances"], set(re.findall(r"^(P\d+)", w["catalog_text"], re.MULTILINE))
+        added = [c.get("code") for c in lab.get("catalog_add", [])]
+        utts, products = w["utterances"], set(re.findall(r"^(P\d+)", w["catalog_text"], re.MULTILINE)) | set(added)
+        if [c for c in added if not re.fullmatch(r"X\d\d", str(c))] or len(set(added)) < len(added):
+            problems.append(f"W{k}: added catalog codes must be X01, X02… without repeats: {added}")
+        for c in lab.get("catalog_add", []):
+            if c.get("domain") not in DOMAINS or not c.get("name") or not c.get("why"):
+                problems.append(f"W{k}: catalog entry {c.get('code')} needs a domain in {sorted(DOMAINS)}, a name and a why")
         with_span = set()
         for n, sp in enumerate(lab.get("spans", []), 1):
             where = f"W{k}-{n:02d} (câu {sp.get('u')})"
@@ -269,6 +290,19 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
             totals["spans"] += 1
             totals[s["risk"]] += 1
             totals["UNSURE"] += "UNSURE" in s["flags"]
+        drops: dict[int, str] = {}
+        for i, x in enumerate(lab.get("dropped", [])):  # always required: the span is gone from the page otherwise
+            need_total += 1
+            skip = f' Câu chuyển thành <span class=code>{x["skip"]}</span>.' if x.get("skip") else ""
+            drops[x["u"]] = drops.get(x["u"], "") + review_block(
+                f"W{k}-d{i + 1:02d}", "<span class=need>Cần duyệt: Claude Opus bỏ span</span>",
+                f'<div class=aud><b>Claude Opus</b>: Sonnet đề xuất: {html.escape(x["before"])}. {html.escape(x["why"])}{skip}</div>',
+                ("Đồng ý bỏ", "Giữ span", "Phân vân"), "Nếu giữ: span, khía cạnh, mức")
+        added = "".join(review_block(
+            f"W{k}-{c['code']}", f"<span class=need>Cần duyệt: {html.escape(c['by'])} thêm vào danh mục</span>",
+            f"<div class=why>{html.escape(catalog_line(c))}</div>") for c in lab.get("catalog_add", []))
+        need_total += len(lab.get("catalog_add", []))
+        added = f"<h3>Sản phẩm thêm vào danh mục (HD1.1)</h3>{added}" if added else ""
         skip_of = skip_ranges(lab["skips"])
         seg_rows = "".join(f"<tr><td>{a}–{b}</td><td><b>{c}</b></td><td>{html.escape(why)}</td></tr>"
                            for a, b, c, why in lab["segments"])
@@ -287,7 +321,7 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
                     '<label><input type=radio name="r-' + s["id"] + '" value="fix"> Cần sửa</label>'
                     '<label><input type=radio name="r-' + s["id"] + '" value="unsure"> Phân vân</label>'
                     f'<input class=note placeholder="Ghi chú (nên sửa thành gì, vì sao)" data-note="{s["id"]}"></div></div>'
-                    for s in spans)
+                    for s in spans) + drops.get(i, "")
                 rows.append(f"<tr class=has><td class=n>{i}</td><td class=t>{u['time']}</td>"
                             f"<td class=x>{highlight(u['text'], spans)}</td><td>{dec}</td></tr>")
             else:
@@ -298,17 +332,15 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
                 if level:  # a skipped utterance with a rule cue: the reviewer confirms the skip
                     sid = f"W{k}-c{i:03d}"
                     need_total += 1
-                    check = (f'<div class="dec" data-id="{sid}" data-need="1"><div class=dh><b>{sid}</b> '
-                             f'<span class=need>Cần duyệt: câu bị bỏ qua, rule engine thấy {level} ({", ".join(rules)})</span></div>'
-                             '<div class=rv><label><input type=radio name="r-' + sid + '" value="ok"> Đúng là bỏ qua</label>'
-                             '<label><input type=radio name="r-' + sid + '" value="fix"> Phải gán nhãn</label>'
-                             '<label><input type=radio name="r-' + sid + '" value="unsure"> Phân vân</label>'
-                             f'<input class=note placeholder="Nếu phải gán: span, khía cạnh, mức" data-note="{sid}"></div></div>')
+                    check = review_block(sid, f'<span class=need>Cần duyệt: câu bị bỏ qua, rule engine thấy {level} ({", ".join(rules)})</span>',
+                                         choices=("Đúng là bỏ qua", "Phải gán nhãn", "Phân vân"),
+                                         placeholder="Nếu phải gán: span, khía cạnh, mức")
+                check += drops.get(i, "")
                 rows.append(f"<tr class=skip{' has' if check else ''}><td class=n>{i}</td><td class=t>{u['time']}</td><td class=x>{html.escape(u['text'])}</td>"
                             f'<td><span class=code title="{html.escape(codes.get(code, ["?"])[0])}">{code}</span>'
                             f'{" " + html.escape(note) if note else ""}{check}</td></tr>')
         body.append(f"""<section id="w{k}"><h2>Đoạn {k}: {html.escape(w['title'])}</h2>
-<details><summary>Danh mục sản phẩm của phiên</summary><pre class=cat>{html.escape(w['catalog_text'])}</pre></details>
+<details><summary>Danh mục sản phẩm của phiên</summary><pre class=cat>{html.escape(w['catalog_text'])}</pre></details>{added}
 <h3>Lớp B: đoạn sản phẩm</h3><div class=tw><table class=seg><tr><th>Thời gian</th><th>Mã</th><th>Lý do</th></tr>{seg_rows}</table></div>
 <h3>Lớp A: phát ngôn ({len(lab['spans'])} span)</h3>
 <label class=tog><input type=checkbox class=hideskip> Ẩn các câu không gán nhãn</label> <label class=tog><input type=checkbox class=onlyneed> Chỉ hiện phần cần duyệt</label>

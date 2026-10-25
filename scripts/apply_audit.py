@@ -12,11 +12,16 @@ random sample of the agreed spans (labeling_review.py --review audit).
 Audit lines (spans in the proposer's format; "nth" picks a later occurrence of the same text):
 
     {"auditor": "Claude Opus 5.5, 2026-10-19, guideline v3", "windows": [1]}   (one per audit run)
-    {"window": 2, "u": 41, "kind": "fix", "old": "<span text>", "spans": [...]}
+    {"window": 2, "u": 41, "kind": "fix", "old": "<span text>", "spans": [...]}   (at least one span: removing is a drop)
+    {"window": 2, "u": 1, "kind": "drop", "old": "<span text>", "skip": "MO_TA", "why": "..."}
+        (not a claim; "skip" only when no span is left in the utterance; "nth" picks a later occurrence)
     {"window": 1, "u": 3, "kind": "add", "spans": [...], "replaces_skip": "THAO_TAC"}
     {"window": 2, "u": 25, "kind": "product", "old_product": "P03", "new_product": "P01", "why": "..."}
     {"window": 2, "kind": "segments", "from": [[a, b, code], ...], "to": [[a, b, code], ...], "why": "..."}
     {"window": 2, "u": 20, "kind": "resolve", "why": "..."}   (the doubt behind UNSURE is settled)
+    {"window": 2, "kind": "catalog", "code": "X01", "domain": "skincare", "name": "...", "why": "..."}
+        (HD1.1: a product the seller introduces that is not in the catalog; X01, X02… per window,
+        replaces the proposer's entry with the same code)
     {"window": 2, "u": 19, "kind": "optional", "why": "..."}  (noted, not applied)
     {"finding": 7, "verdict": "decide", "rec": "..."}         (answer to the proposer's question Q7, --show lists them)
 """
@@ -28,7 +33,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from labeling_review import skip_ranges, validate
+from labeling_review import catalog_line, skip_ranges, validate
 
 
 def summary(s: dict) -> str:
@@ -47,6 +52,8 @@ def show(batch: Path, window: str) -> str:
     skips = skip_ranges(lab["skips"])
     for line in (batch / f"w{window}.txt").read_text(encoding="utf-8").splitlines():
         out.append(line)
+        if line.startswith("Thẻ sản phẩm được ghim"):
+            out += [f"Thêm vào danh mục (người đề xuất): {catalog_line(c)}" for c in lab.get("catalog_add", [])]
         m = re.match(r"^(\d+) \| \d\d:\d\d \| ", line)
         if not m:
             continue
@@ -81,10 +88,29 @@ def apply(batch: Path, audit_name: str = "audit_opus.jsonl") -> tuple[dict, list
             if i is None:
                 errors.append(f"{where}: no proposed span «{a['old']}»")
                 continue
+            if not a["spans"]:
+                errors.append(f"{where}: a fix without spans would delete «{a['old']}» unseen; use a drop line")
+                continue
             before = summary(lab["spans"][i])
             new = [dict(s, u=u, refs=s.get("refs", []), audit={"kind": "fix", "before": before, "why": s.get("why", "")})
                    for s in a["spans"]]
             lab["spans"][i:i + 1] = new
+        elif kind == "drop":
+            i = next((i for i, s in enumerate(lab["spans"])
+                      if s["u"] == u and s["text"] == a["old"] and s.get("nth", 1) == a.get("nth", 1)), None)
+            if i is None:
+                errors.append(f"{where}: no proposed span «{a['old']}»")
+                continue
+            before = summary(lab["spans"].pop(i))
+            left = any(s["u"] == u for s in lab["spans"])
+            if left == bool(a.get("skip")):
+                errors.append(f"{where}: " + ("spans are left, so no skip code" if left else "no span is left: give a skip code"))
+            elif not left:
+                lab["skips"] = {str(i): c for i, c in skip_ranges(lab["skips"]).items()} | {str(u): a["skip"]}
+            lab.setdefault("dropped", []).append({"u": u, "before": before, "skip": a.get("skip"), "why": a["why"]})
+        elif kind == "catalog":
+            entry = {k: a[k] for k in ("code", "domain", "name", "why")} | {"by": "Claude Opus"}
+            lab["catalog_add"] = [c for c in lab.get("catalog_add", []) if c["code"] != a["code"]] + [entry]
         elif kind == "add":
             new = [dict(s, u=u, refs=s.get("refs", []), audit={"kind": "add", "why": s.get("why", "")}) for s in a["spans"]]
             at = max((i + 1 for i, s in enumerate(lab["spans"]) if s["u"] <= u), default=0)
@@ -144,7 +170,10 @@ def main() -> None:
     errors += validate(windows, labels)
     (args.batch / "audited_labels.json").write_text(json.dumps(labels, ensure_ascii=False, indent=1), encoding="utf-8")
     changed = sum(1 for w in labels["windows"].values() for s in w["spans"] if s.get("audit", {}).get("kind") in ("fix", "add", "product"))
-    print(f"{args.batch / 'audited_labels.json'}: {changed} spans changed or added by the audit")
+    dropped = sum(len(w.get("dropped", [])) for w in labels["windows"].values())
+    added = sum(1 for w in labels["windows"].values() for c in w.get("catalog_add", []) if c["by"] == "Claude Opus")
+    print(f"{args.batch / 'audited_labels.json'}: {changed} spans changed or added, {dropped} dropped, "
+          f"{added} catalog entries added by the audit")
     for e in errors:
         print("problem:", e)
     sys.exit(1 if errors else 0)
