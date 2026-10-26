@@ -85,7 +85,9 @@ RULES: tuple[Rule, ...] = (
           r"(?:phục hồi|sạch|trắng|mờ|hết|loại bỏ|cải thiện|biến mất|lành)(?: \w+)? hoàn toàn",
           r"hoàn toàn (?:phục hồi|sạch|trắng|hết|loại bỏ|biến mất|cải thiện)", r"(?:xài|sài|dùng|sử dụng|thoa|bôi) (?:tới|đến) đâu",
           # guideline v6: "không bao giờ" with an effect is absolute like "hoàn toàn"; with a feel on the skin it is a description
-          r"không (?:bao giờ|một (?:tí|chút) nào)(?: bị)? (?:trôi|lem|vằn vện|vân vẹt|loang|lộ|xuống tông|bết|tái lại|mọc lại)"),
+          r"không (?:bao giờ|một (?:tí|chút) nào)(?: bị)? (?:trôi|lem|vằn vện|vân vẹt|loang|lộ|xuống tông|bết|tái lại|mọc lại)",
+          # guideline v7: a potency comparison with a number ("retinal mạnh hơn retinol mười một lần")
+          rf"(?:mạnh|hiệu quả|nhanh|tốt) (?:hơn|gấp)(?: \w+){{0,2}} {NUM} lần"),
          exclude=PRICE),
     Rule("R04", CAN_CAN_CU, "*", "Luật QC Điều 8 khoản 11; NĐ 87/2026 Điều 50 khoản 2 điểm a",
          ((r"(?:tốt|đẹp|xịn|ngon|hot|chất|hiệu quả|an toàn|lành|mịn|thơm|đỉnh|bán chạy|nổi tiếng|uy tín|chuẩn|"
@@ -126,7 +128,10 @@ RULES: tuple[Rule, ...] = (
           rf"(?:chỉ còn|còn đúng|còn có|chỉ có) {NUM} (?:suất|hộp|chai|đơn|sản phẩm|set|combo|bộ|tuýp|lọ|slot)",
           r"số lượng có hạn", r"(?:hết|qua|tắt|sau) (?:live|phiên|giờ)(?: này)? (?:là|thì|sẽ) (?:về|lên|tăng|trả)",
           r"(?:xuống|hết|tắt|qua) (?:live|phiên)(?: này)? (?:là|thì) (?:hết|không còn|mất)",  # v5
-          rf"{NUM} phút (?:cuối|nữa thôi)", r"flash sale", r"khung giờ vàng", r"giờ vàng"),
+          rf"{NUM} phút (?:cuối|nữa thôi)", r"flash sale", r"khung giờ vàng", r"giờ vàng",
+          # guideline v7: a countdown to the end of the code; a gift only for orders placed in the live
+          rf"{NUM} (?:giây|phút) nữa(?: \w+){{0,2}} hết (?:mã|quỹ|voucher|deal|ưu đãi|giá|quà|suất)",
+          r"ngoài live (?:là |thì )?(?:không|hông|hổng) (?:có|còn)"),
          negatable=False),
     Rule("R10", CAN_CAN_CU, "BAO_HANH_DOI_TRA", "Luật TMĐT Điều 24 khoản 4; Luật QC Điều 8 khoản 9",
          (r"hoàn tiền", r"đổi trả", r"(?:một|1) đổi (?:một|1)", r"bảo hành", r"cam kết",
@@ -148,7 +153,9 @@ RULES: tuple[Rule, ...] = (
           r"thu nhỏ lỗ chân lông",
           # aging claims are R02 since guideline v3; appearance stays here
           r"trông (?:trẻ|săn chắc)", r"căng bóng", r"phục hồi (?:da|hàng rào)", r"tái tạo da",
-          r"sáng da", r"đều màu da")),
+          r"sáng da", r"đều màu da",
+          # guideline v7: pigment and bacteria are not in Phụ lục 03-MP, so these stay R12 (not R01)
+          r"(?:ức chế|phân hủy|phân huỷ|giảm) (?:hắc tố|melanin|sắc tố)", r"kháng khuẩn")),
 )
 LEVEL_ORDER = {VI_PHAM: 2, CAN_CAN_CU: 1}
 

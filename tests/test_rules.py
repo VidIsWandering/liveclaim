@@ -81,6 +81,20 @@ def test_guideline_v6_decisions():
     assert "R03" not in rules_of("thấm nhanh không bao giờ dính")
 
 
+def test_guideline_v7_decisions():
+    # A potency comparison with a number claims efficacy: R03; without a number it is not R03.
+    assert "R03" in rules_of("retinal nó mạnh hơn retinol mười một lần")
+    assert "R03" not in rules_of("đẹp nhanh hơn retinol")
+    # A countdown to the end of the code, or a gift only inside the live, is a stated time limit: R09.
+    assert "R09" in rules_of("năm giây nữa là hết mã nha")
+    assert "R09" in rules_of("ngoài live không có quà đâu")
+    assert "R09" not in rules_of("năm giây nữa qua kem body")
+    # Pigment and bacteria are not in Phụ lục 03-MP: R12, while "kháng viêm" stays R01.
+    assert rules_of("ức chế melanin") == {"R12"}
+    assert rules_of("hỗ trợ kháng khuẩn") == {"R12"}
+    assert "R01" in rules_of("kháng khuẩn kháng viêm")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")
