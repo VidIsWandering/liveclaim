@@ -95,6 +95,16 @@ def test_guideline_v7_decisions():
     assert "R01" in rules_of("kháng khuẩn kháng viêm")
 
 
+def test_guideline_v8_decisions():
+    # "Giá chưa từng có" means the lowest price ever, like "rẻ nhất": R08.
+    assert "R08" in rules_of("giá chưa từng có luôn cả nhà")
+    # "Lớn nhất" about the sale event is an absolute claim: R04; a size word alone is not.
+    assert "R04" in rules_of("ngày sao đôi là ngày sao đôi lớn nhất trong năm")
+    assert "R04" not in rules_of("hũ lớn nhất có cây thông")
+    # "Chống già" is "chống lão hóa": R02.
+    assert "R02" in rules_of("chống nắng là chống già đấy mọi người ơi")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")

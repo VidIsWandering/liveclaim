@@ -73,7 +73,8 @@ RULES: tuple[Rule, ...] = (
           r"săn chắc cơ thể", r"giảm kích thước",
           # Phụ lục 03-MP: "Ngăn chặn, làm giảm hoặc làm đảo ngược ... sự thoái hóa do tuổi tác" (guideline v3)
           rf"(?:chống|ngăn ngừa|ngừa|ngăn chặn|làm chậm|đẩy lùi|giảm)(?: lại)?(?: quá trình)? {AGING}", r"trẻ h(?:óa|oá)",
-          r"(?:giảm|xóa|xoá)(?: thiểu)?(?:\s+\w+){0,2}\s+(?:nếp nhăn|vết nhăn)")),
+          r"(?:giảm|xóa|xoá)(?: thiểu)?(?:\s+\w+){0,2}\s+(?:nếp nhăn|vết nhăn)",
+          r"chống già")),  # guideline v8: "chống nắng là chống già" said while presenting a sunscreen
     Rule("R03", CAN_CAN_CU, "CONG_DUNG",
          "Luật QC Điều 19 khoản 1; NĐ 342/2025 Điều 4 khoản 2; Luật TMĐT Điều 24 khoản 4",
          (rf"(?:sau|chỉ sau|trong(?: vòng)?|chỉ|mất)\s+(?:có\s+)?{NUM}\s+(?:ngày|tuần|tháng|lần|buổi)(?:\s+\w+){{0,4}}\s+{EFFECT}",
@@ -95,7 +96,9 @@ RULES: tuple[Rule, ...] = (
           r"(?:là|đứng|hạng|xếp) số (?:một|1)\b(?! (?:nha|nhé|ở|đây|này))", r"\btop (?:một|1)\b",
           r"\b(?:số|top) (?:một|1) (?:thế giới|hàn|việt nam|nhật|pháp|mỹ|châu á|thị trường|hiện nay|về|trong|tại)",
           r"duy nhất", r"hơn hẳn", r"không (?:đâu|ai|hãng nào|loại nào) (?:bằng|sánh)",
-          r"vượt trội")),
+          r"vượt trội",
+          # guideline v8: the biggest sale event, tied to the current price ("sale đôi lớn nhất trong năm")
+          r"(?:sale|sao|deal|ưu đãi|khuyến (?:mãi|mại))(?: \w+){0,3} lớn nhất")),
     Rule("R05", CAN_CAN_CU, "XUAT_XU_CHUNG_NHAN", "Luật QC Điều 8 khoản 9; Luật TMĐT Điều 24 khoản 4",
          (r"chính hãng", r"nhập khẩu", r"xách tay", r"xuất xứ", r"(?:sản xuất|made) (?:tại|ở|in)",
           r"hàng (?:pháp|hàn|nhật|mỹ|úc|đức|thái|ý|anh|nội địa|auth)", r"nội địa (?:hàn|nhật|trung|pháp)",
@@ -121,6 +124,7 @@ RULES: tuple[Rule, ...] = (
     Rule("R08", CAN_CAN_CU, "GIA",
          "Luật QC Điều 8 khoản 9, 11; Luật TMĐT Điều 24 khoản 4; NĐ 81/2018 (hợp nhất 55/VBHN-BCT) Điều 10",
          (r"giá gốc", r"giá niêm yết", r"giá thị trường", r"giá (?:ngoài|bên ngoài|ở ngoài) ", r"rẻ nhất", r"rẻ hơn",
+          r"giá (?:chưa|chưa bao giờ|không bao giờ) (?:từng )?có",  # guideline v8: same meaning as "rẻ nhất"
           rf"từ {NUM}(?:\s*(?:k|nghìn|ngàn))?\s+(?:còn|xuống)\s+{NUM}", rf"(?:giảm|sale|off)(?: giá)?(?: tới| đến| lên tới)? {PERCENT}"),
          negatable=False),
     Rule("R09", CAN_CAN_CU, "KHUYEN_MAI", "Luật TMĐT Điều 24 khoản 4; NĐ 81/2018 (hợp nhất) Điều 16",

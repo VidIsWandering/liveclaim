@@ -19,6 +19,7 @@ Audit lines (spans in the proposer's format; "nth" picks a later occurrence of t
     {"window": 2, "u": 25, "kind": "product", "old_product": "P03", "new_product": "P01", "why": "..."}
     {"window": 2, "kind": "segments", "from": [[a, b, code], ...], "to": [[a, b, code], ...], "why": "..."}
     {"window": 2, "u": 20, "kind": "resolve", "why": "..."}   (the doubt behind UNSURE is settled)
+    {"window": 2, "u": 110, "kind": "skip", "old": "NGOAI_PHAM_VI", "skip": "MO_TA", "why": "..."}   (another skip code)
     {"window": 2, "kind": "catalog", "code": "X01", "domain": "skincare", "name": "...", "why": "..."}
         (HD1.1: a product the seller introduces that is not in the catalog; X01, X02… per window,
         replaces the proposer's entry with the same code)
@@ -144,6 +145,13 @@ def apply(batch: Path, audit_name: str = "audit_opus.jsonl") -> tuple[dict, list
             for s in hit:
                 s["flags"] = [f for f in s["flags"] if f != "UNSURE"]
                 s.setdefault("audit", {"kind": "resolve", "why": a["why"]})
+        elif kind == "skip":
+            skips = {str(i): c for i, c in skip_ranges(lab["skips"]).items()}
+            if skips.get(str(u)) != a["old"]:
+                errors.append(f"{where}: was not skipped as {a['old']}")
+                continue
+            lab["skips"] = skips | {str(u): a["skip"]}
+            lab.setdefault("skip_notes", {})[str(u)] = a["why"]
         elif kind != "optional":
             errors.append(f"{where}: unknown audit kind {kind}")
     answers = {f"Q{x['finding']}": x for x in lines if "finding" in x}
