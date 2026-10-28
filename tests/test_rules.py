@@ -105,6 +105,15 @@ def test_guideline_v8_decisions():
     assert "R02" in rules_of("chống nắng là chống già đấy mọi người ơi")
 
 
+def test_guideline_v9_decisions():
+    # Stimulating collagen is a physiological change: R02; naming the ingredient is not.
+    assert "R02" in rules_of("nó sẽ thúc đẩy cái sự sản sinh collagen dưới biểu bì")
+    assert "R02" not in rules_of("có collagen peptide nha mọi người")
+    # An export record implies a foreign quality standard: R06a, not R05.
+    found = rules_of("dòng rửa mặt này xuất khẩu vào được thị trường nhật bản")
+    assert "R06a" in found and "R05" not in found
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")

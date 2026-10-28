@@ -74,7 +74,9 @@ RULES: tuple[Rule, ...] = (
           # Phụ lục 03-MP: "Ngăn chặn, làm giảm hoặc làm đảo ngược ... sự thoái hóa do tuổi tác" (guideline v3)
           rf"(?:chống|ngăn ngừa|ngừa|ngăn chặn|làm chậm|đẩy lùi|giảm)(?: lại)?(?: quá trình)? {AGING}", r"trẻ h(?:óa|oá)",
           r"(?:giảm|xóa|xoá)(?: thiểu)?(?:\s+\w+){0,2}\s+(?:nếp nhăn|vết nhăn)",
-          r"chống già")),  # guideline v8: "chống nắng là chống già" said while presenting a sunscreen
+          r"chống già",  # guideline v8: "chống nắng là chống già" said while presenting a sunscreen
+          # guideline v9: stimulating collagen is a physiological change; "có collagen" alone is an ingredient
+          r"(?:kích thích|thúc đẩy|tăng sinh|sản sinh|tổng hợp)(?:\s+\w+){0,4}\s+collagen")),
     Rule("R03", CAN_CAN_CU, "CONG_DUNG",
          "Luật QC Điều 19 khoản 1; NĐ 342/2025 Điều 4 khoản 2; Luật TMĐT Điều 24 khoản 4",
          (rf"(?:sau|chỉ sau|trong(?: vòng)?|chỉ|mất)\s+(?:có\s+)?{NUM}\s+(?:ngày|tuần|tháng|lần|buổi)(?:\s+\w+){{0,4}}\s+{EFFECT}",
@@ -108,7 +110,9 @@ RULES: tuple[Rule, ...] = (
          "Luật QC Điều 8 khoản 9, Điều 19 khoản 1; Luật TMĐT Điều 24 khoản 4",
          (r"\bfda\b", r"\bgmp\b", r"\biso\b", r"kiểm nghiệm", r"chứng nhận", r"cục quản lý dược", r"giải thưởng",
           r"lâm sàng", r"(?:bác sĩ|dược sĩ|chuyên gia)(?: da liễu)? (?:khuyên|khuyến cáo|tin dùng|chỉ định|kê|recommend)",
-          r"được (?:các )?(?:bác sĩ|chuyên gia) (?:khuyên|tin|đánh giá)")),
+          r"được (?:các )?(?:bác sĩ|chuyên gia) (?:khuyên|tin|đánh giá)",
+          # guideline v9: exported to a foreign market implies meeting its quality standard
+          r"(?:đã|được) xuất khẩu", r"xuất khẩu (?:sang|vào|qua|đi|ra)")),
     Rule("R06b", VI_PHAM, "XUAT_XU_CHUNG_NHAN", "NĐ 342/2025 Điều 4 khoản 4; NĐ 87/2026 Điều 70 khoản 3 điểm c",
          (r"(?:bệnh viện|phòng khám|viện da liễu|trung tâm da liễu)\b",
           r"(?:tôi|em|chị|mình|anh) là (?:bác sĩ|dược sĩ|y tá|điều dưỡng)", r"áo blouse"),
