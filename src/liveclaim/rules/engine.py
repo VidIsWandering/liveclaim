@@ -58,7 +58,8 @@ RULES: tuple[Rule, ...] = (
     Rule("R01", VI_PHAM, "CONG_DUNG",
          "NĐ 342/2025 Điều 4 khoản 2; NĐ 87/2026 Điều 70 khoản 4 điểm b; TT 06/2011 Phụ lục 03-MP",
          (rf"(?:đặc trị|điều trị|chữa|trị)\s+(?:dứt điểm\s+|tận gốc\s+|hết\s+|khỏi\s+)?(?:các loại\s+|vết\s+)?{SKIN}",
-          rf"{SKIN}(?:\s+\w+){{0,3}}\s+(?:dứt điểm|tận gốc|khỏi hẳn|hết hẳn)",
+          rf"{SKIN}(?:\s+\w+){{0,3}}\s+(?:dứt điểm|tận gốc|khỏi hẳn|hết hẳn|triệt để)",
+          rf"triệt để\s+(?:\w+\s+){{0,3}}{SKIN}",  # guideline v10: "xử lý triệt để các nốt mụn"
           r"diệt (?:nấm|virus|vi rút)", r"giảm dị ứng", r"tác dụng tê", r"giảm sưng", r"phù nề",
           r"(?:giảm|kháng|chống|tiêu) viêm",  # "hỗ trợ giảm viêm mụn" too: guideline v2, Q7
           # removing the condition (guideline v3); blackheads are cleansing ("làm sạch nhân mụn"), not R01
@@ -76,7 +77,9 @@ RULES: tuple[Rule, ...] = (
           r"(?:giảm|xóa|xoá)(?: thiểu)?(?:\s+\w+){0,2}\s+(?:nếp nhăn|vết nhăn)",
           r"chống già",  # guideline v8: "chống nắng là chống già" said while presenting a sunscreen
           # guideline v9: stimulating collagen is a physiological change; "có collagen" alone is an ingredient
-          r"(?:kích thích|thúc đẩy|tăng sinh|sản sinh|tổng hợp)(?:\s+\w+){0,4}\s+collagen")),
+          r"(?:kích thích|thúc đẩy|tăng sinh|sản sinh|tổng hợp)(?:\s+\w+){0,4}\s+collagen",
+          # guideline v10: the effect lasts after the user stops (Phụ lục 03-MP: cosmetic effects are not permanent)
+          r"(?:ngưng|ngừng|dừng|bỏ)\s+(?:dùng|xài|sài|sử dụng|thoa|bôi|kem)(?:\s+\w+){0,8}\s+(?:không|chẳng)(?:\s+\w+){0,8}\s+(?:trở lại|tái lại|lại như cũ)")),
     Rule("R03", CAN_CAN_CU, "CONG_DUNG",
          "Luật QC Điều 19 khoản 1; NĐ 342/2025 Điều 4 khoản 2; Luật TMĐT Điều 24 khoản 4",
          (rf"(?:sau|chỉ sau|trong(?: vòng)?|chỉ|mất)\s+(?:có\s+)?{NUM}\s+(?:ngày|tuần|tháng|lần|buổi)(?:\s+\w+){{0,4}}\s+{EFFECT}",
@@ -88,7 +91,7 @@ RULES: tuple[Rule, ...] = (
           r"(?:phục hồi|sạch|trắng|mờ|hết|loại bỏ|cải thiện|biến mất|lành)(?: \w+)? hoàn toàn",
           r"hoàn toàn (?:phục hồi|sạch|trắng|hết|loại bỏ|biến mất|cải thiện)", r"(?:xài|sài|dùng|sử dụng|thoa|bôi) (?:tới|đến) đâu",
           # guideline v6: "không bao giờ" with an effect is absolute like "hoàn toàn"; with a feel on the skin it is a description
-          r"không (?:bao giờ|một (?:tí|chút) nào)(?: bị)? (?:trôi|lem|vằn vện|vân vẹt|loang|lộ|xuống tông|bết|tái lại|mọc lại)",
+          r"không (?:bao giờ|hề|một (?:tí|chút) nào)(?: bị)? (?:trôi|lem|vằn vện|vân vẹt|loang|lộ|xuống tông|bết|tái lại|mọc lại)",
           # guideline v7: a potency comparison with a number ("retinal mạnh hơn retinol mười một lần")
           rf"(?:mạnh|hiệu quả|nhanh|tốt) (?:hơn|gấp)(?: \w+){{0,2}} {NUM} lần"),
          exclude=PRICE),
@@ -123,8 +126,10 @@ RULES: tuple[Rule, ...] = (
           r"tất cả (?:các )?loại da", r"(?:bà|mẹ) bầu", r"cho con bú",
           r"(?:trẻ em|em bé|trẻ sơ sinh) (?:dùng|xài|sử dụng) (?:được|thoải mái)", r"không (?:gây )?(?:hại|độc)",
           r"không (?:có |chứa )?(?:corticoid|chì|thủy ngân|kim loại nặng)",
-          r"(?:hoàn toàn không|không bao giờ) (?:bị |gây )?(?:kích ứng|mỏng đỏ|châm chích|bào mòn|rát|hại|độc)"),  # guideline v3, v6
-         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc|hoàn toàn không|không bao giờ)", negatable=False),
+          # guideline v3, v6, v10 ("không hề")
+          r"(?:hoàn toàn không|không bao giờ|không hề) (?:bị |gây )?(?:kích ứng|mỏng đỏ|châm chích|bào mòn|rát|hại|độc|khô căng|khó chịu)"),
+         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc|hoàn toàn không|không bao giờ|không hề)",
+         negatable=False),
     Rule("R08", CAN_CAN_CU, "GIA",
          "Luật QC Điều 8 khoản 9, 11; Luật TMĐT Điều 24 khoản 4; NĐ 81/2018 (hợp nhất 55/VBHN-BCT) Điều 10",
          (r"giá gốc", r"giá niêm yết", r"giá thị trường", r"giá (?:ngoài|bên ngoài|ở ngoài) ", r"rẻ nhất", r"rẻ hơn",

@@ -114,6 +114,19 @@ def test_guideline_v9_decisions():
     assert "R06a" in found and "R05" not in found
 
 
+def test_guideline_v10_decisions():
+    # An effect promised to last after the user stops is a permanent effect: R02.
+    assert "R02" in rules_of("ngưng kem rồi da cũng không bị thâm nám trở lại")
+    assert "R02" not in rules_of("giúp ngừa thâm sạm tái đi tái lại")
+    # "Triệt để" with acne means "dứt điểm": R01; "xử lý" alone is not a cue.
+    assert "R01" in rules_of("nó giúp xử lý triệt để các nốt mụn viêm")
+    assert "R01" not in rules_of("nó giúp xử lý các nốt mụn")
+    # "Không hề" is absolute like "không bao giờ": R07 for safety, R03 for an effect.
+    assert "R07" in rules_of("không hề gây khó chịu cũng không hề gây khô căng da")
+    assert "R07" not in rules_of("không bị khô căng da nha")
+    assert "R03" in rules_of("kem này không hề trôi luôn")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")
