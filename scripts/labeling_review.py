@@ -163,6 +163,42 @@ def skip_ranges(skips: dict) -> dict[int, str]:
     return out
 
 
+def unlabeled_repeats(w: dict, lab: dict, min_words: int = 2) -> list[tuple[int, dict]]:
+    """Words labeled as a span somewhere in the window that occur again, untouched by any span.
+
+    Sellers repeat their pitch lines word for word and a proposer tends to label only some of the
+    repeats (b02, b05, b09), while HD2.1 wants a span for each. Returns (utterance, labeled span)
+    pairs; occurrences in OUT_OF_DOMAIN segments are left out.
+    """
+    utts, skipped = w["utterances"], skip_ranges(lab.get("skips", {}))
+    taken: dict[int, list[tuple[int, int]]] = {}
+    for s in lab.get("spans", []):
+        try:
+            a = locate(utts[s["u"]]["text"], s)
+        except (ValueError, IndexError, KeyError, TypeError):
+            continue
+        taken.setdefault(s["u"], []).append((a, a + len(s["text"])))
+    examples: dict[str, dict] = {}
+    for s in sorted(lab.get("spans", []), key=lambda s: -len(s.get("text", ""))):
+        if len(s.get("text", "").split()) >= min_words:
+            examples.setdefault(s["text"], s)
+    out = []
+    for u, utt in enumerate(utts):
+        if skipped.get(u) == "NGOAI_PHAM_VI":
+            continue
+        text, used = utt["text"], list(taken.get(u, []))
+        for t, s in examples.items():
+            a = text.find(t)
+            while a >= 0:
+                b = a + len(t)
+                whole = (a == 0 or not text[a - 1].isalnum()) and (b == len(text) or not text[b].isalnum())
+                if whole and not any(x < b and a < y for x, y in used):
+                    out.append((u, s))
+                    used.append((a, b))
+                a = text.find(t, a + 1)
+    return out
+
+
 def validate(windows: list[dict], labels: dict) -> list[str]:
     """Problems that would make the labels wrong or the page misleading."""
     problems, codes = [], labels.get("skip_codes", {})

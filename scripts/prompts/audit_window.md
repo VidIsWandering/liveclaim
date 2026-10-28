@@ -14,7 +14,8 @@ corrections, the `VI_PHAM` spans and a 20% random sample of the spans you agreed
    the pinned cards, each utterance followed by its proposed spans (`aspect risk rules product
    {flags}: «text»`) or skip code, and the segments. Do not read `proposals_w<window>.jsonl` or
    `claude_labels.json`: the compact view has what you need for a fraction of the tokens. The
-   proposer's questions about the guideline come last, with their ids (`Q7`).
+   proposer's questions about the guideline come last, with their ids (`Q7`); then the words the proposer
+   labeled once and left without a span where they occur again (`Lặp nguyên văn chưa gán`).
 
 ## Check, utterance by utterance
 
@@ -23,7 +24,8 @@ corrections, the `VI_PHAM` spans and a 20% random sample of the spans you agreed
   only when it changes the meaning or leaves out part of the claim.
 - Each skip: does the utterance assert a product attribute after all (HD2.1)? A claim repeated
   word for word in one utterance needs a span per occurrence (`nth`).
-- The same wording gets the same label everywhere in the window.
+- The same wording gets the same label everywhere in the window; each `Lặp nguyên văn chưa gán` line
+  is either an `add` or left alone because the context changes it.
 - Segments (HD1.2).
 - Catalog (HD1.1): a product the seller introduces that is not in the catalog gets an `X` code;
   check the proposer's `catalog` entries (`Thêm vào danh mục` in the view) and add missing ones

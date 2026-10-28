@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from labeling_review import catalog_line, skip_ranges, validate
+from labeling_review import catalog_line, skip_ranges, unlabeled_repeats, validate
 
 
 def summary(s: dict) -> str:
@@ -68,6 +68,9 @@ def show(batch: Path, window: str) -> str:
             out.append(f"   > skip {skips[u]}" + (f": {note}" if note else ""))
     out.append("Đoạn sản phẩm: " + "; ".join(f"{a}–{b} {c}" for a, b, c, *_ in lab["segments"]))
     out += [f'Câu hỏi {f["id"]}: {f["text"]}' for f in labels["findings"] if f["text"].startswith(f"W{window}:")]
+    w = next(x for x in json.loads((batch / "windows.json").read_text(encoding="utf-8")) if str(x["window"]) == window)
+    out += [f'Lặp nguyên văn chưa gán: câu {u} «{s["text"]}» (câu {s["u"]}: {summary(s)})'
+            for u, s in unlabeled_repeats(w, lab)]
     return "\n".join(out)
 
 

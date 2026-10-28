@@ -15,7 +15,8 @@ file (on 19/10 a single large answer hit the 128k output-token cap twice). Each 
 
 For a window and utterance (or catalog code) the last line wins, so a correction is appended, never edited in place.
 The skip codes come from the pilot file. Problems found by the review page's checks are printed;
-the exit status is 1 while there are problems.
+the exit status is 1 while there are problems. "repeat:" lines list words labeled elsewhere in the
+window that occur again with no span; they are hints for the proposer and do not block OK.
 """
 
 import argparse
@@ -24,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from labeling_review import validate
+from labeling_review import unlabeled_repeats, validate
 
 PILOT = Path("data/labeling/pilot/claude_labels.json")
 EXTRA_SKIP_CODES = {  # added for the main round (guideline v2)
@@ -87,6 +88,13 @@ def main() -> None:
     (args.batch / "claude_labels.json").write_text(json.dumps(labels, ensure_ascii=False, indent=1), encoding="utf-8")
     for w, lab in labels["windows"].items():
         print(f"W{w}: {len(lab['spans'])} spans, {len(lab['skips'])} skipped, {len(lab['segments'])} segments")
+    windows = json.loads((args.batch / "windows.json").read_text(encoding="utf-8"))
+    for w in windows:
+        k = str(w["window"])
+        if args.window in (None, k):
+            for u, s in unlabeled_repeats(w, labels["windows"][k]):
+                print(f'repeat: W{k} u{u}: «{s["text"]}» has no span here '
+                      f'(u{s["u"]}: {s["aspect"]} {s["risk"]} {"+".join(s["rules"])} {s["product"]})')
     for p in problems:
         print("problem:", p)
     print("OK" if not problems else f"{len(problems)} problems")

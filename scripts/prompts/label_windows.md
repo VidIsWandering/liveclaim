@@ -55,6 +55,11 @@ gets your best label, the flag `UNSURE`, and a finding.
 - When all utterances are written, run
   `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v9"`.
   It writes `claude_labels.json` and prints problems; append corrections until it prints `OK`.
+  It also prints `repeat:` lines: words you labeled in one utterance that occur again in another
+  with no span. Sellers repeat their pitch lines, and each repeat that is a claim needs its own span
+  (HD2.1): append a corrected line for that utterance with all its spans. Leave a repeat unlabeled
+  only when the context changes it (negation, another product, a question). `repeat:` lines do not
+  block `OK`.
 
 ## Decisions
 
