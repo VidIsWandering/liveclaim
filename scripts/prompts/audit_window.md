@@ -30,6 +30,8 @@ corrections, the `VI_PHAM` spans and a 20% random sample of the spans you agreed
 - Catalog (HD1.1): a product the seller introduces that is not in the catalog gets an `X` code;
   check the proposer's `catalog` entries (`Thêm vào danh mục` in the view) and add missing ones
   with a `catalog` line, then use the code in `product` and `segments` lines.
+  A proposer's entry that turns out to be a catalog product gets a `catalog` line with
+  `"drop": true` once no span or segment uses its code.
 - A span that is not a claim: a `drop` line, with a skip code when no span is left in the
   utterance. A `fix` must keep at least one span; the review page shows every drop.
 - Each `UNSURE` flag: settle it with a `resolve` line when the guideline answers the doubt.

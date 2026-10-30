@@ -23,6 +23,8 @@ Audit lines (spans in the proposer's format; "nth" picks a later occurrence of t
     {"window": 2, "kind": "catalog", "code": "X01", "domain": "skincare", "name": "...", "why": "..."}
         (HD1.1: a product the seller introduces that is not in the catalog; X01, X02… per window,
         replaces the proposer's entry with the same code)
+    {"window": 2, "kind": "catalog", "code": "X01", "drop": true, "why": "..."}
+        (removes the proposer's entry: the product is a catalog entry after all; spans and segments must not use it)
     {"window": 2, "u": 19, "kind": "optional", "why": "..."}  (noted, not applied)
     {"finding": 7, "verdict": "decide", "rec": "..."}         (answer to the proposer's question Q7, --show lists them)
 """
@@ -112,6 +114,13 @@ def apply(batch: Path, audit_name: str = "audit_opus.jsonl") -> tuple[dict, list
             elif not left:
                 lab["skips"] = {str(i): c for i, c in skip_ranges(lab["skips"]).items()} | {str(u): a["skip"]}
             lab.setdefault("dropped", []).append({"u": u, "before": before, "skip": a.get("skip"), "why": a["why"]})
+        elif kind == "catalog" and a.get("drop"):
+            old = next((c for c in lab.get("catalog_add", []) if c["code"] == a["code"]), None)
+            if old is None:
+                errors.append(f'W{a["window"]}: no catalog entry {a["code"]} to drop')
+                continue
+            lab["catalog_add"].remove(old)
+            lab.setdefault("catalog_dropped", []).append({"before": catalog_line(old), "why": a["why"]})
         elif kind == "catalog":
             entry = {k: a[k] for k in ("code", "domain", "name", "why")} | {"by": "Claude Opus"}
             lab["catalog_add"] = [c for c in lab.get("catalog_add", []) if c["code"] != a["code"]] + [entry]

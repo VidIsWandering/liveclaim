@@ -350,7 +350,11 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
         added = "".join(review_block(
             f"W{k}-{c['code']}", f"<span class=need>Cần duyệt: {html.escape(c['by'])} thêm vào danh mục</span>",
             f"<div class=why>{html.escape(catalog_line(c))}</div>") for c in lab.get("catalog_add", []))
-        need_total += len(lab.get("catalog_add", []))
+        added += "".join(review_block(
+            f"W{k}-xd{i + 1:02d}", "<span class=need>Cần duyệt: Claude Opus bỏ mục danh mục</span>",
+            f'<div class=aud><b>Claude Opus</b>: Sonnet thêm: {html.escape(x["before"])}. {html.escape(x["why"])}</div>',
+            ("Đồng ý bỏ", "Giữ mục", "Phân vân")) for i, x in enumerate(lab.get("catalog_dropped", [])))
+        need_total += len(lab.get("catalog_add", [])) + len(lab.get("catalog_dropped", []))
         added = f"<h3>Sản phẩm thêm vào danh mục (HD1.1)</h3>{added}" if added else ""
         bulk = ""
         for (old, new), group in moves.items():
