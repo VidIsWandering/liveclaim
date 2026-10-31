@@ -30,6 +30,9 @@ corrections, the `VI_PHAM` spans and a 20% random sample of the spans you agreed
 - Catalog (HD1.1): a product the seller introduces that is not in the catalog gets an `X` code;
   check the proposer's `catalog` entries (`Thêm vào danh mục` in the view) and add missing ones
   with a `catalog` line, then use the code in `product` and `segments` lines.
+  When speech and the pinned card do not settle which product is sold, look at the session's
+  keyframes, then at the session transcript just before the window
+  (`data/transcripts/phowhisper/<session>.jsonl`); read them only for that decision.
   A proposer's entry that turns out to be a catalog product gets a `catalog` line with
   `"drop": true` once no span or segment uses its code.
 - A span that is not a claim: a `drop` line, with a skip code when no span is left in the
