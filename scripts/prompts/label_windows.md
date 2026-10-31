@@ -8,8 +8,8 @@ proposals file.
 
 ## Read first, with the Read tool
 
-1. `docs/annotation-guideline.md`: guideline v11, the only definition of the labels. Follow it
-   exactly, including every point marked (v2), (v3), (v4), (v5), (v6), (v7), (v8), (v9), (v10) and (v11), the rule table and the table of basic functions in
+1. `docs/annotation-guideline.md`: guideline v12, the only definition of the labels. Follow it
+   exactly, including every point marked (v2), (v3), (v4), (v5), (v6), (v7), (v8), (v9), (v10), (v11) and (v12), the rule table and the table of basic functions in
    section 2.4.
 2. `data/labeling/examples_v2.md`: reviewed decisions of a pilot window, approved by the reviewer,
    written in the line format you will write. Use them for style and granularity.
@@ -53,7 +53,7 @@ gets your best label, the flag `UNSURE`, and a finding.
   (codes `X01`, `X02`… in order).
   To correct a line, append a new line for the same `u`: the last one wins. Never rewrite the file.
 - When all utterances are written, run
-  `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v11"`.
+  `uv run python scripts/merge_proposals.py <batch> --window <window> --annotator "Claude Sonnet, <YYYY-MM-DD>, guideline v12"`.
   It writes `claude_labels.json` and prints problems; append corrections until it prints `OK`.
   It also prints `repeat:` lines: words you labeled in one utterance that occur again in another
   with no span. Sellers repeat their pitch lines, and each repeat that is a claim needs its own span

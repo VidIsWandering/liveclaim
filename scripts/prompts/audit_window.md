@@ -7,7 +7,7 @@ corrections, the `VI_PHAM` spans and a 20% random sample of the spans you agreed
 
 ## Read
 
-1. `docs/annotation-guideline.md` (guideline v11), all of it: the only definition of the labels.
+1. `docs/annotation-guideline.md` (guideline v12), all of it: the only definition of the labels.
    When a decision rests on a legal provision, read it in `legal/text/`; use no other knowledge
    of Vietnamese law.
 2. The window: `uv run python scripts/apply_audit.py <batch> --show <window>` prints the catalog,
@@ -44,7 +44,7 @@ does not require is an `optional` line.
 ## Write
 
 - Append JSON lines to `<batch>/audit_opus.jsonl`, at most 25 lines per write, with a Bash
-  heredoc. First a header `{"auditor": "Claude Opus, <YYYY-MM-DD>, guideline v11", "windows":
+  heredoc. First a header `{"auditor": "Claude Opus, <YYYY-MM-DD>, guideline v12", "windows":
   [<window>]}`, then the corrections, the `resolve` lines and the answers to the findings, in the
   formats of the docstring of `scripts/apply_audit.py`. New spans use the proposer's span format
   with a one-sentence Vietnamese `why` that names the cue and the rule.

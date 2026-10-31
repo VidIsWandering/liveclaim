@@ -20,7 +20,7 @@ _DIGITS = r"\d+(?:[.,]\d+)?"
 _NUM_WORD = r"(?:một|hai|ba|bốn|tư|năm|lăm|sáu|bảy|bẩy|tám|chín|mười|mươi|mốt|trăm|nghìn|ngàn|triệu|linh|lẻ|rưỡi)"
 NUM = rf"(?:{_DIGITS}|{_NUM_WORD}(?:\s+{_NUM_WORD})*)"
 PERCENT = rf"{NUM}\s*(?:%|phần trăm)"
-SKIN = (r"(?:mụn|nám|tàn nhang|viêm da|viêm nang lông|chàm|nấm|dị ứng|mề đay|vảy nến|á sừng|lang ben|"
+SKIN = (r"(?:mụn|nám|sạm|xạm|tàn nhang|viêm da|viêm nang lông|chàm|nấm|dị ứng|mề đay|vảy nến|á sừng|lang ben|"
         r"hắc lào|sẹo|thâm|rôm sảy|hôi nách)")
 EFFECT = (r"(?:trắng|sáng|mờ|giảm|hết|khỏi|lành|căng|mịn|đều màu|ẩm|nếp nhăn|thâm|nám|mụn|lỗ chân lông|"
           r"che|khuyết điểm|bóng|hồng|mềm|sạch)")
@@ -60,10 +60,13 @@ RULES: tuple[Rule, ...] = (
          (rf"(?:đặc trị|điều trị|chữa|trị)\s+(?:dứt điểm\s+|tận gốc\s+|hết\s+|khỏi\s+)?(?:các loại\s+|vết\s+)?{SKIN}",
           rf"{SKIN}(?:\s+\w+){{0,3}}\s+(?:dứt điểm|tận gốc|khỏi hẳn|hết hẳn|triệt để)",
           rf"triệt để\s+(?:\w+\s+){{0,3}}{SKIN}",  # guideline v10: "xử lý triệt để các nốt mụn"
+          # guideline v12: bare "hết" with a listed condition, like "khỏi" ("hết nám hết sạm hết tàn nhang")
+          (r"hết\s+(?:sạch\s+|trơn\s+|luôn\s+|cả\s+|các\s+|những\s+)?(?:nốt\s+|vết\s+|cái\s+)?"
+           r"(?:mụn(?! đầu đen| cám)|nám|sạm|xạm|tàn nhang|viêm da|chàm|nấm|dị ứng)"),
           r"diệt (?:nấm|virus|vi rút)", r"giảm dị ứng", r"tác dụng tê", r"giảm sưng", r"phù nề",
           r"(?:giảm|kháng|chống|tiêu) viêm",  # "hỗ trợ giảm viêm mụn" too: guideline v2, Q7
           # removing the condition (guideline v3); blackheads are cleansing ("làm sạch nhân mụn"), not R01
-          r"(?:bóc tách|bốc tách|đào thải|loại bỏ|đánh bay|tiêu diệt)\s+(?:\w+\s+){0,2}(?:nám|mụn(?! đầu đen| cám))",
+          r"(?:bóc tách|bốc tách|đào thải|loại bỏ|đánh bay|tiêu diệt)\s+(?:\w+\s+){0,2}(?:nám|sạm|xạm|tàn nhang|mụn(?! đầu đen| cám))",
           # pushing acne out, drying or healing a pimple (guideline v4); "không đẩy mụn" is negated
           r"đẩy\s+(?:\w+\s+){0,3}mụn", r"(?:gom|làm khô)\s+(?:\w+\s+){0,2}c[ồòo]i\s+mụn",
           r"làm lành\s+(?:\w+\s+){0,2}mụn",
@@ -79,7 +82,10 @@ RULES: tuple[Rule, ...] = (
           # guideline v9: stimulating collagen is a physiological change; "có collagen" alone is an ingredient
           r"(?:kích thích|thúc đẩy|tăng sinh|sản sinh|tổng hợp)(?:\s+\w+){0,4}\s+collagen",
           # guideline v10: the effect lasts after the user stops (Phụ lục 03-MP: cosmetic effects are not permanent)
-          r"(?:ngưng|ngừng|dừng|bỏ)\s+(?:dùng|xài|sài|sử dụng|thoa|bôi|kem)(?:\s+\w+){0,8}\s+(?:không|chẳng)(?:\s+\w+){0,8}\s+(?:trở lại|tái lại|lại như cũ)")),
+          r"(?:ngưng|ngừng|dừng|bỏ)\s+(?:dùng|xài|sài|sử dụng|thoa|bôi|kem)(?:\s+\w+){0,8}\s+(?:không|chẳng)(?:\s+\w+){0,8}\s+(?:trở lại|tái lại|lại như cũ)",
+          # guideline v12: Phụ lục 03-MP rejects "Dừng quá trình ra mồ hôi" for deodorants; reducing sweat is basic
+          r"(?:dừng|ngưng|ngừng|chặn)(?: hẳn| đứng| hoàn toàn)?(?:\s+\w+){0,2}\s+(?:tiết|ra|đổ)\s+mồ hôi",
+          r"(?:hết hẳn|không còn|không bao giờ)\s+(?:ra |đổ |tiết )?mồ hôi")),
     Rule("R03", CAN_CAN_CU, "CONG_DUNG",
          "Luật QC Điều 19 khoản 1; NĐ 342/2025 Điều 4 khoản 2; Luật TMĐT Điều 24 khoản 4",
          (rf"(?:sau|chỉ sau|trong(?: vòng)?|chỉ|mất)\s+(?:có\s+)?{NUM}\s+(?:ngày|tuần|tháng|lần|buổi)(?:\s+\w+){{0,4}}\s+{EFFECT}",

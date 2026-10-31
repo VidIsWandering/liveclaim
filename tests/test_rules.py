@@ -127,6 +127,18 @@ def test_guideline_v10_decisions():
     assert "R03" in rules_of("kem này không hề trôi luôn")
 
 
+def test_guideline_v12_decisions():
+    # Bare "hết" with a listed condition is a cure like "khỏi": R01; sạm and tàn nhang join the list.
+    assert "R01" in rules_of("hết nám hết xạm hết tàn nhang")
+    assert "R01" in rules_of("khi các chị sử dụng á thì các chị hết mụn")
+    assert "R01" in rules_of("đánh bay tàn nhang luôn")
+    assert "R01" not in rules_of("chậm tay là hết hàng nha")
+    assert "R01" not in rules_of("dùng một tuần chưa hết mụn đâu")
+    # Stopping sweat is rejected for deodorants (Phụ lục 03-MP): R02; reducing it is the basic function.
+    assert "R02" in rules_of("xài vô là dừng tiết mồ hôi luôn")
+    assert "R02" not in rules_of("hỗ trợ kiểm soát tiết mồ hôi tốt")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")
