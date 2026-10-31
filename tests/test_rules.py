@@ -139,6 +139,21 @@ def test_guideline_v12_decisions():
     assert "R02" not in rules_of("hỗ trợ kiểm soát tiết mồ hôi tốt")
 
 
+def test_guideline_v13_decisions():
+    # "Lúc nào cũng" with an effect is absolute like "không bao giờ": R03, even for a basic function.
+    assert "R03" in rules_of("lúc nào cái da mình cũng được căng bóng hết trơn")
+    assert "R03" in rules_of("lúc nào nó cũng được mềm mịn")
+    assert "R03" not in rules_of("lúc nào cũng dùng được nha")
+    # Pushing melasma out and taking the acne core out remove the condition: R01; pigment stays R12.
+    assert "R01" in rules_of("cho nó đẩy sạch ra nám")
+    assert "R01" in rules_of("nó đẩy nám sạm tàn nhang màu đen")
+    assert "R01" in rules_of("lấy cùi mụn ra")
+    assert "R01" not in rules_of("nó đẩy sắc tố cực kỳ hay")
+    # "Hỗ trợ" with a condition and no cue is "dành cho" (R12); a rash is irritation, so "hết" is no R01 cue.
+    assert "R01" not in rules_of("sưng đỏ đầu trắng con này đều hỗ trợ cho em")
+    assert "R01" not in rules_of("chỉ mẩn li ti thôi vô kem một cái là nó hết rồi")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")

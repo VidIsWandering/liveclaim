@@ -69,6 +69,8 @@ RULES: tuple[Rule, ...] = (
           r"(?:bóc tách|bốc tách|đào thải|loại bỏ|đánh bay|tiêu diệt)\s+(?:\w+\s+){0,2}(?:nám|sạm|xạm|tàn nhang|mụn(?! đầu đen| cám))",
           # pushing acne out, drying or healing a pimple (guideline v4); "không đẩy mụn" is negated
           r"đẩy\s+(?:\w+\s+){0,3}mụn", r"(?:gom|làm khô)\s+(?:\w+\s+){0,2}c[ồòo]i\s+mụn",
+          # guideline v13: pushing melasma out, taking the acne core out; "đẩy sắc tố" stays R12
+          r"đẩy\s+(?:\w+\s+){0,2}(?:nám|sạm|xạm|tàn nhang)", r"lấy\s+(?:\w+\s+){0,2}c[ồòoù]i\s+mụn",
           r"làm lành\s+(?:\w+\s+){0,2}mụn",
           r"(?:là|như|thay(?: thế)?(?: được)?(?: cho)?) (?:thuốc|kháng sinh)\b")),
     Rule("R02", VI_PHAM, "CONG_DUNG", "TT 06/2011 Phụ lục 03-MP; NĐ 342/2025 Điều 4 khoản 2",
@@ -98,6 +100,8 @@ RULES: tuple[Rule, ...] = (
           r"hoàn toàn (?:phục hồi|sạch|trắng|hết|loại bỏ|biến mất|cải thiện)", r"(?:xài|sài|dùng|sử dụng|thoa|bôi) (?:tới|đến) đâu",
           # guideline v6: "không bao giờ" with an effect is absolute like "hoàn toàn"; with a feel on the skin it is a description
           r"không (?:bao giờ|hề|một (?:tí|chút) nào)(?: bị)? (?:trôi|lem|vằn vện|vân vẹt|loang|lộ|xuống tông|bết|tái lại|mọc lại)",
+          # guideline v13: "lúc nào cũng" with an effect is the positive form of "không bao giờ"
+          rf"lúc nào(?:\s+\w+){{0,4}}\s+cũng(?:\s+được)?\s+{EFFECT}",
           # guideline v7: a potency comparison with a number ("retinal mạnh hơn retinol mười một lần")
           rf"(?:mạnh|hiệu quả|nhanh|tốt) (?:hơn|gấp)(?: \w+){{0,2}} {NUM} lần"),
          exclude=PRICE),
