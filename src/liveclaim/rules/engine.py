@@ -72,6 +72,8 @@ RULES: tuple[Rule, ...] = (
           # guideline v13: pushing melasma out, taking the acne core out; "đẩy sắc tố" stays R12
           r"đẩy\s+(?:\w+\s+){0,2}(?:nám|sạm|xạm|tàn nhang)", r"lấy\s+(?:\w+\s+){0,2}c[ồòoù]i\s+mụn",
           r"làm lành\s+(?:\w+\s+){0,2}mụn",
+          # guideline v14: "sạch mụn" as a result means "hết mụn"; blackheads are cleansing, so R12
+          r"(?<!làm )sạch\s+(?:các\s+|những\s+)?mụn(?! đầu đen| đầu trắng| cám| cá\b)",
           r"(?:là|như|thay(?: thế)?(?: được)?(?: cho)?) (?:thuốc|kháng sinh)\b")),
     Rule("R02", VI_PHAM, "CONG_DUNG", "TT 06/2011 Phụ lục 03-MP; NĐ 342/2025 Điều 4 khoản 2",
          (r"vĩnh viễn", r"tái tạo cấu trúc", r"đảo ngược (?:quá trình )?lão hóa", r"xóa (?:sạch )?sẹo",

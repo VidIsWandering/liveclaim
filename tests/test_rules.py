@@ -154,6 +154,14 @@ def test_guideline_v13_decisions():
     assert "R01" not in rules_of("chỉ mẩn li ti thôi vô kem một cái là nó hết rồi")
 
 
+def test_guideline_v14_decisions():
+    # "Sạch mụn" as a result means "hết mụn": R01; cleaning blackheads is "làm sạch nhân mụn", R12.
+    assert "R01" in rules_of("càng rửa càng sáng càng rửa càng sạch mụn")
+    assert "R01" not in rules_of("sạch mụn cám mụn đầu đen dám cam kết")
+    assert "R01" not in rules_of("sạch mụn cá mụn đầu đen")
+    assert "R01" not in rules_of("giúp làm sạch mụn trên da")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")
