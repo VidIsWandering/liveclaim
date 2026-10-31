@@ -12,7 +12,8 @@ random sample of the agreed spans (labeling_review.py --review audit).
 Audit lines (spans in the proposer's format; "nth" picks a later occurrence of the same text):
 
     {"auditor": "Claude Opus 5.5, 2026-10-19, guideline v3", "windows": [1]}   (one per audit run)
-    {"window": 2, "u": 41, "kind": "fix", "old": "<span text>", "spans": [...]}   (at least one span: removing is a drop)
+    {"window": 2, "u": 41, "kind": "fix", "old": "<span text>", "spans": [...]}   (at least one span: removing is a drop;
+        "nth" on the line picks a later occurrence of "old")
     {"window": 2, "u": 1, "kind": "drop", "old": "<span text>", "skip": "MO_TA", "why": "..."}
         (not a claim; "skip" only when no span is left in the utterance; "nth" picks a later occurrence)
     {"window": 1, "u": 3, "kind": "add", "spans": [...], "replaces_skip": "THAO_TAC"}
@@ -90,7 +91,9 @@ def apply(batch: Path, audit_name: str = "audit_opus.jsonl") -> tuple[dict, list
         kind, u = a["kind"], a.get("u")
         where = f'W{a["window"]} câu {u}'
         if kind == "fix":
-            i = next((i for i, s in enumerate(lab["spans"]) if s["u"] == u and s["text"] == a["old"]), None)
+            # Older audits put "nth" only in the new spans, so without a line-level "nth" the first match wins.
+            i = next((i for i, s in enumerate(lab["spans"]) if s["u"] == u and s["text"] == a["old"]
+                      and ("nth" not in a or s.get("nth", 1) == a["nth"])), None)
             if i is None:
                 errors.append(f"{where}: no proposed span «{a['old']}»")
                 continue
