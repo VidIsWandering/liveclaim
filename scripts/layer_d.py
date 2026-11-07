@@ -22,6 +22,7 @@ of those same models, so they get no Zipformer hypothesis and no word correction
 import argparse
 import bisect
 import difflib
+import io
 import itertools
 import json
 import random
@@ -210,6 +211,13 @@ def page_data() -> dict:
     return {"segments": segments}
 
 
+def wav_bytes(clip: Path) -> bytes:
+    audio, rate = sf.read(str(clip), dtype="int16")
+    out = io.BytesIO()
+    sf.write(out, audio, rate, format="WAV", subtype="PCM_16")
+    return out.getvalue()
+
+
 def frame_path(url: str) -> Path:
     """/frame/<session>/<file> to the archived keyframe; anything else maps to a path that is absent."""
     session, _, name = url.rpartition("/")
@@ -232,8 +240,11 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(PAGE.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/data":
             self.reply(json.dumps(page_data(), ensure_ascii=False).encode(), "application/json")
-        elif self.path.startswith("/audio/") and (clip := WORK / "audio" / Path(self.path).name).exists():
-            self.reply(clip.read_bytes(), "audio/flac")
+        elif self.path.startswith("/audio/") and (clip := WORK / "audio" / f"{Path(self.path).stem}.flac").exists():
+            if self.path.endswith(".wav"):  # the page seeks inside a clip, and WAV seeks exactly
+                self.reply(wav_bytes(clip), "audio/wav")
+            else:
+                self.reply(clip.read_bytes(), "audio/flac")
         elif self.path.startswith("/frame/") and (frame := frame_path(self.path)).exists():
             self.reply(frame.read_bytes(), "image/jpeg")
         else:

@@ -3,6 +3,9 @@ import random
 import sys
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 from layer_d import (
     draft_accuracy,
@@ -15,6 +18,7 @@ from layer_d import (
     segment_of,
     tag_errors,
     unsure_entities,
+    wav_bytes,
     work_minutes,
 )
 
@@ -100,3 +104,10 @@ def test_draft_accuracy_counts_finished_changed_utterances():
 
 def test_breaks_do_not_count_as_work():
     assert work_minutes([0, 60, 120, 5000]) == 7.0
+
+
+def test_clips_are_served_as_seekable_wav(tmp_path):
+    clip = tmp_path / "c.flac"
+    sf.write(str(clip), np.zeros(1600, dtype="int16"), 16000, format="FLAC", subtype="PCM_16")
+    data = wav_bytes(clip)
+    assert data[:4] == b"RIFF" and data[8:12] == b"WAVE"
