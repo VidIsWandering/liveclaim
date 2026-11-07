@@ -9,10 +9,14 @@ session: hotwords are set per stream, from the session's catalog (measured 07/11
 between streams and decoding time is unchanged). A clip that cannot be read comes back with "error"
 instead of failing the batch.
 
-A request carries a batch but streams are decoded one by one. Measured on 07/11/2026: decoding in a batch of
+A request carries a batch but each stream is decoded on its own. Measured on 07/11/2026: decoding in a batch of
 16 is slower (real-time factor 0.048 against 0.027, padding to the longest clip), no more accurate, and changes
 the text of 32 utterances out of 48, because int8 activations are scaled per batch. Replayed audio must give the
 same text, or claims would get new ids (docs/04-he-thong.md §1, principle 4).
+
+Streams are decoded concurrently on a bounded pool of ASR_WORKERS threads, one ONNX thread each: the recognizer
+is safe to share (64 utterances, identical text) and four at once ran 40 times faster than real time against 18
+one after another. The first version decoded under a lock, and at 16 replayed sessions Spark sat waiting on it.
 """
 
 from __future__ import annotations
@@ -20,7 +24,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -72,12 +75,12 @@ class HdfsReader:
 class Transcriber:
     """Batches utterances through a recognizer; `read` returns the bytes of an HDFS path."""
 
-    def __init__(self, recognizer, read: Callable[[str], bytes], clock: Callable[[], float] = time.time):
+    def __init__(self, recognizer, read: Callable[[str], bytes], clock: Callable[[], float] = time.time, workers: int = 4):
         self.recognizer = recognizer
         self.read = read
         self.clock = clock
-        self.lock = threading.Lock()
         self.pool = ThreadPoolExecutor(FETCH_THREADS)
+        self.decoder = ThreadPoolExecutor(workers)  # bounds the cores ASR takes, across all requests
         self.hotwords: dict[str, tuple[float, str]] = {}
         self.counters: Counter = Counter()
 
@@ -116,9 +119,7 @@ class Transcriber:
             targets.append(result)
             result["audio_s"] = round(len(audio) / SAMPLE_RATE, 3)
         started = time.perf_counter()
-        with self.lock:
-            for stream in streams:
-                self.recognizer.decode_stream(stream)
+        list(self.decoder.map(self.recognizer.decode_stream, streams))
         self.counters["decode_ms"] += int((time.perf_counter() - started) * 1000)
         for stream, result in zip(streams, targets, strict=True):
             result["text"] = stream.result.text
@@ -154,9 +155,10 @@ def create_app(transcriber: Transcriber | None = None) -> FastAPI:
     async def lifespan(_: FastAPI):
         state["t"] = transcriber or Transcriber(
             load_recognizer(Path(os.environ.get("ASR_MODEL_DIR", "/models/sherpa-onnx-zipformer-vi-int8-2025-04-20")),
-                            int(os.environ.get("ASR_THREADS", "2")),
+                            int(os.environ.get("ASR_THREADS", "1")),
                             float(os.environ.get("ASR_HOTWORDS_SCORE", "3.0"))),
-            HdfsReader(os.environ.get("WEBHDFS_URL", "http://namenode:9870")))
+            HdfsReader(os.environ.get("WEBHDFS_URL", "http://namenode:9870")),
+            workers=int(os.environ.get("ASR_WORKERS", "4")))
         yield
 
     app = FastAPI(title="LiveClaim ASR", lifespan=lifespan)
