@@ -4,12 +4,17 @@ application, so that they share the worker's cores through FAIR pools.
     spark-submit pipeline.py q1 [q2 ...]
 
 Q1  lc.utterance -> ASR service -> lc.transcript   (Served, T1)
+Q2  lc.transcript -> claim spans -> lc.claim       (Embedded, T2; state per session)
 
-Kafka sinks are at-least-once: a batch replayed after a crash sends its messages again, and readers
+Q2 keeps the last utterances of each session as state because T2 reads them as context; the product
+grounding of T3 will live in the same state. Rows of one group arrive unordered inside a micro-batch,
+so they are sorted first (docs/04-he-thong.md §10). Kafka sinks are at-least-once: a batch replayed after a crash sends its messages again, and readers
 upsert by utterance id (principle 4). Every output carries the input's emitted_ms and its own wall
 clock, so latency comes from data alone (principle 6).
 """
 
+import hashlib
+import json
 import sys
 import time
 from collections.abc import Iterator
@@ -19,12 +24,15 @@ import requests
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
+from pyspark.sql.streaming.state import GroupState, GroupStateTimeout
 
 KAFKA = "kafka:9092"
 CHECKPOINTS = "hdfs://namenode:8020/liveclaim/_checkpoints"
 ASR_URL = "http://asr:8000/transcribe"
 ASR_BATCH = 16
 ASR_RETRIES = 6  # about a minute of backoff, enough for a service restart
+T2_MODEL = "/opt/liveclaim/models/t2"
+SESSION_IDLE_MS = 30 * 60 * 1000  # a session silent this long is over and its state is dropped
 
 UTTERANCE = T.StructType([
     T.StructField("v", T.IntegerType()),
@@ -42,6 +50,37 @@ TRANSCRIPT = T.StructType([f for f in UTTERANCE.fields if f.name != "audio_path"
     T.StructField("asr_error", T.StringType()),
     T.StructField("transcribed_ms", T.LongType()),
 ])
+
+
+CLAIM = T.StructType([
+    T.StructField("v", T.IntegerType()),
+    T.StructField("claim_id", T.StringType()),
+    T.StructField("session_id", T.StringType()),
+    T.StructField("utterance_id", T.StringType()),
+    T.StructField("t_ms", T.LongType()),
+    T.StructField("start_ms", T.LongType()),
+    T.StructField("end_ms", T.LongType()),
+    T.StructField("word_start", T.IntegerType()),
+    T.StructField("word_end", T.IntegerType()),
+    T.StructField("text", T.StringType()),
+    T.StructField("aspect", T.StringType()),
+    T.StructField("risk", T.StringType()),
+    T.StructField("risk_score", T.DoubleType()),
+    T.StructField("emitted_ms", T.LongType()),
+    T.StructField("transcribed_ms", T.LongType()),
+    T.StructField("claimed_ms", T.LongType()),
+])
+SESSION_STATE = T.StructType([T.StructField("recent", T.StringType())])
+_extractor = None
+
+
+def extractor():
+    """The model, once per Python worker: Spark reuses workers across batches."""
+    global _extractor
+    if _extractor is None:
+        from liveclaim.t2 import ClaimExtractor
+        _extractor = ClaimExtractor(T2_MODEL)
+    return _extractor
 
 
 def post_with_retry(http: requests.Session, body: dict) -> list[dict]:
@@ -72,6 +111,35 @@ def transcribe(frames: Iterator[pd.DataFrame]) -> Iterator[pd.DataFrame]:
                 transcribed_ms=now)
 
 
+def session_claims(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState) -> Iterator[pd.DataFrame]:
+    """Claims of one session's new utterances, with the session's last utterances as context."""
+    if state.hasTimedOut:
+        state.remove()
+        return
+    model = extractor()
+    recent = json.loads(state.get[0]) if state.exists else []
+    rows = pd.concat(list(frames)).sort_values("start_ms")
+    rows = rows[rows["text"].notna() & (rows["text"] != "")]
+    items = []
+    for text in rows["text"]:
+        items.append((text, list(recent)))
+        recent = [*recent, text][-model.context:] if model.context else []
+    now = int(time.time() * 1000)
+    out = []
+    for claims, row in zip(model.extract(items), rows.itertuples(index=False), strict=True):
+        for c in claims:
+            digest = hashlib.sha1(f"{row.utterance_id}:{c.start}:{c.end}:{c.aspect}".encode()).hexdigest()[:16]
+            out.append({"v": 1, "claim_id": digest, "session_id": key[0], "utterance_id": row.utterance_id,
+                        "t_ms": row.t_ms, "start_ms": row.start_ms, "end_ms": row.end_ms, "word_start": c.start,
+                        "word_end": c.end, "text": c.text, "aspect": c.aspect, "risk": c.risk,
+                        "risk_score": c.risk_score, "emitted_ms": row.emitted_ms,
+                        "transcribed_ms": row.transcribed_ms, "claimed_ms": now})
+    state.update((json.dumps(recent, ensure_ascii=False),))
+    state.setTimeoutDuration(SESSION_IDLE_MS)
+    if out:
+        yield pd.DataFrame(out, columns=CLAIM.fieldNames())
+
+
 def read_topic(spark: SparkSession, topic: str, schema: T.StructType):
     raw = (spark.readStream.format("kafka").option("kafka.bootstrap.servers", KAFKA).option("subscribe", topic)
            .option("startingOffsets", "latest").option("failOnDataLoss", "false").load())
@@ -89,7 +157,14 @@ def q1(spark: SparkSession):
                     "lc.transcript", "q1_transcribe", "2 seconds")
 
 
-QUERIES = {"q1": q1}
+def q2(spark: SparkSession):
+    claims = (read_topic(spark, "lc.transcript", TRANSCRIPT).groupBy("session_id")
+              .applyInPandasWithState(session_claims, CLAIM, SESSION_STATE, "append",
+                                      GroupStateTimeout.ProcessingTimeTimeout))
+    return to_kafka(claims, "lc.claim", "q2_claims", "2 seconds")
+
+
+QUERIES = {"q1": q1, "q2": q2}
 
 
 if __name__ == "__main__":

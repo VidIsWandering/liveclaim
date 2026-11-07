@@ -5,13 +5,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 from layer_d import (
+    draft_accuracy,
     frame_path,
+    marked_words,
     nearest_frame,
     pick_windows,
+    plain_words,
     saved_edits,
     segment_of,
     tag_errors,
     unsure_entities,
+    work_minutes,
 )
 
 
@@ -74,3 +78,25 @@ def test_frame_path_accepts_only_session_and_jpeg_names():
     assert good.parts[-3:] == ("CH103_20261018T040821Z", "keyframes", "00_00001.jpg")
     for url in ("/frame/../x.jpg", "/frame/CH1_a/../../etc/passwd", "/frame/CH1_a/x.png"):
         assert frame_path(url).name == "no-such-file"
+
+
+def test_plain_words_ignore_tags_and_marks():
+    assert plain_words("Kem <e>BHA?</e> nha.") == ["kem", "bha", "nha"]
+
+
+def test_marks_separate_second_opinion_from_guesses():
+    assert marked_words("da ngâm quá nha", "da ngăm quá nha", "da ngăm quá") == \
+        [["da", 0], ["ngâm", 1], ["quá", 0], ["nha", 0]]
+    assert marked_words("da ngâm quá nha", "da ngăm quá nha", "da ngâm quá")[1] == ["ngâm", 2]
+
+
+def test_draft_accuracy_counts_finished_changed_utterances():
+    rows = [{"done": True, "marks": [["a", 1]], "draft": "b c", "text": "b c"},
+            {"done": True, "marks": [["a", 1]], "draft": "b c", "text": "b d"},
+            {"done": False, "marks": [["a", 1]], "draft": "b", "text": "z"},
+            {"done": True, "marks": None, "draft": "x", "text": "y"}]
+    assert draft_accuracy(rows) == (1, 2, 1)
+
+
+def test_breaks_do_not_count_as_work():
+    assert work_minutes([0, 60, 120, 5000]) == 7.0

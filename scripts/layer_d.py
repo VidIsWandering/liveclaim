@@ -2,17 +2,27 @@
 
     uv run python scripts/layer_d.py select     # dataset/layer_d.json: 12 segments of 5 minutes
     uv run python scripts/layer_d.py serve      # correction page on http://localhost:28099
-    uv run python scripts/layer_d.py status     # progress and tag errors
+    uv run python scripts/layer_d.py status     # progress, tag errors, proposal accuracy, minutes
+    uv run python scripts/layer_d.py hypotheses # second ASR opinion for the train segments
+    uv run python scripts/layer_d.py brief 1    # s1.txt, the input of a proposal run
+    uv run python scripts/layer_d.py check 1    # validate proposals_s1.jsonl
 
 Six segments from train channels (hotword tuning) come first, then one from each test channel
 (reported WER). Every edit is appended to data/labeling/layer_d/corrections.jsonl on the spot; the
 last line of an utterance wins, so nothing is lost when the browser closes. The page shows the
 session catalog and the keyframe nearest each utterance, to help with names. Unsure names are marked
 rather than researched at length (docs/annotation-guideline.md §4); `status` lists them.
+
+Claude can draft a segment (scripts/prompts/layer_d_segment.md) but cannot hear it: the owner listens
+to every utterance and the audio decides. A saved edit always wins over a proposal. Train segments get
+a draft from PhoWhisper, Zipformer without hotwords, catalog and keyframes. Test segments report WER
+of those same models, so they get no Zipformer hypothesis and no word corrections, only entity tags.
 """
 
 import argparse
 import bisect
+import difflib
+import itertools
 import json
 import random
 import re
@@ -34,6 +44,8 @@ SEED = 363
 SEGMENT_MS = 300_000
 TRAIN_PER_GROUP = 2
 PORT = 28099
+ZIPFORMER = Path("models/asr/sherpa-onnx-zipformer-vi-int8-2025-04-20")
+IDLE_S = 300  # a longer gap between saved utterances is a break, not work
 
 
 def pick_windows(windows: list[dict], rng: random.Random) -> list[dict]:
@@ -137,19 +149,62 @@ def catalog_names(session_id: str) -> list[str]:
     return [p["name"] for p in products if p.get("name")]
 
 
+def proposals(n: int) -> dict[int, dict]:
+    path = WORK / f"proposals_s{n}.jsonl"
+    if not path.exists():
+        return {}
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return {r["u"]: r for r in rows}
+
+
+def plain_words(text: str) -> list[str]:
+    """Words for comparing drafts: no tags, no unsure marks, lower case, no punctuation."""
+    return re.sub(r"[^\w\s]", " ", re.sub(r"</?e>", " ", text)).lower().split()
+
+
+def marked_words(asr: str, proposal: str, second: str = "") -> list[list]:
+    """PhoWhisper's words with a flag: 0 kept, 1 changed to what the second ASR also heard, 2 changed to
+    words neither ASR produced, a guess from context that needs the closest listening."""
+    a, b = plain_words(asr), plain_words(proposal)
+    heard = set(plain_words(second))
+    out = [[w, 0] for w in a]
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag != "equal":
+            flag = 1 if all(w in heard for w in b[j1:j2]) else 2
+            for i in range(i1, i2):
+                out[i][1] = flag
+    return out
+
+
+def second_opinion() -> dict[str, str]:
+    path = WORK / "zipformer.jsonl"
+    if not path.exists():
+        return {}
+    return {r["utterance_id"]: r["text"] for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
+
+
 def page_data() -> dict:
     selection = json.loads(SELECTION.read_text(encoding="utf-8"))
     saved = saved_edits(WORK / "corrections.jsonl")
+    second = second_opinion()
     segments = []
     for i, seg in enumerate(selection["segments"], 1):
         lines = (TRANSCRIPTS / f"{seg['session_id']}.jsonl").read_text(encoding="utf-8").splitlines()
         text = {r["utterance_id"]: r["text"] for r in map(json.loads, lines)}
         utts = {u["utterance_id"]: u for u in read_utterances(seg["session_id"])}
         frames, frame_times = session_frames(seg["session_id"])
-        rows = [{"id": u, "ms": utts[u]["session_ms"] - seg["start_ms"], "asr": text.get(u, ""),
-                 "text": saved.get(u, {}).get("text", text.get(u, "")), "done": saved.get(u, {}).get("done", False),
-                 "frame": nearest_frame(frames, frame_times, utts[u]["session_ms"] + utts[u]["duration_ms"] // 2)}
-                for u in seg["utterances"]]
+        drafts = proposals(i)
+        rows = []
+        for k, u in enumerate(seg["utterances"]):
+            draft = drafts.get(k, {})
+            asr = text.get(u, "")
+            first = draft.get("text", asr)
+            rows.append({"id": u, "ms": utts[u]["session_ms"] - seg["start_ms"], "asr": asr,
+                         "text": saved.get(u, {}).get("text", first), "done": saved.get(u, {}).get("done", False),
+                         "frame": nearest_frame(frames, frame_times, utts[u]["session_ms"] + utts[u]["duration_ms"] // 2),
+                         "marks": marked_words(asr, first, second.get(u, "")) if plain_words(asr) != plain_words(first) else None,
+                         "draft": first,
+                         "listen": draft.get("listen", []), "why": draft.get("why", "")})
         segments.append({"n": i, "split": seg["split"], "channel": seg["channel"], "session": seg["session_id"],
                          "catalog": catalog_names(seg["session_id"]), "rows": rows})
     return {"segments": segments}
@@ -203,6 +258,85 @@ def serve() -> None:
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
 
 
+def hypotheses() -> None:
+    """Zipformer without hotwords on the train segments: an opinion independent of PhoWhisper and of
+    the catalog. Test segments are left out, so their reference is not anchored to a model under test."""
+    from liveclaim.services.asr import load_recognizer
+
+    recognizer = load_recognizer(ZIPFORMER, 4, 0.0)
+    selection = json.loads(SELECTION.read_text(encoding="utf-8"))
+    ids = [u for s in selection["segments"] if s["split"] == "train" for u in s["utterances"]]
+    with (WORK / "zipformer.jsonl").open("w", encoding="utf-8") as f:
+        for i in range(0, len(ids), 16):
+            streams = []
+            for u in ids[i:i + 16]:
+                audio, _ = sf.read(str(WORK / "audio" / f"{u}.flac"), dtype="float32")
+                stream = recognizer.create_stream()
+                stream.accept_waveform(16000, audio)
+                streams.append(stream)
+            recognizer.decode_streams(streams)
+            for u, s in zip(ids[i:i + 16], streams, strict=True):
+                f.write(json.dumps({"utterance_id": u, "text": s.result.text.lower()}, ensure_ascii=False) + "\n")
+    print(f"{len(ids)} utterances")
+
+
+def brief(n: int) -> None:
+    """The input of a proposal run: catalog, sampled keyframes, and both hypotheses of each utterance."""
+    seg = page_data()["segments"][n - 1]
+    meta = json.loads(SELECTION.read_text(encoding="utf-8"))["segments"][n - 1]
+    hypothesis = second_opinion()
+    out = [f"Đoạn {n} | {meta['session_id']} | nhóm {meta['group']} | tập {meta['split']}", "", "Danh mục phiên:"]
+    out += [f"- {name}" for name in seg["catalog"]] or ["(trống)"]
+    frames = sorted({r["frame"] for r in seg["rows"] if r["frame"]})
+    root = ARCHIVE / meta["session_id"] / "keyframes"
+    out += ["", "Khung hình mẫu (mở khi cần nhận tên trên bao bì):"]
+    out += [str(root / f) for f in frames[::max(1, len(frames) // 6)][:6]]
+    out += ["", "Câu nói (P: PhoWhisper, Z: Zipformer):"]
+    for k, row in enumerate(seg["rows"]):
+        out += [f"{k} | {row['ms'] // 60000:02d}:{row['ms'] // 1000 % 60:02d} | khung {row['frame']}", f"P: {row['asr']}"]
+        if row["id"] in hypothesis:
+            out.append(f"Z: {hypothesis[row['id']]}")
+    (WORK / f"s{n}.txt").write_text("\n".join(out) + "\n", encoding="utf-8")
+    print(f"{WORK / f's{n}.txt'}: {len(seg['rows'])} utterances")
+
+
+def check(n: int) -> None:
+    """Every utterance proposed once, tags well formed, spoken form kept."""
+    rows = page_data()["segments"][n - 1]["rows"]
+    drafts = proposals(n)
+    problems = [f"missing u{k}" for k in range(len(rows)) if k not in drafts]
+    for k, draft in drafts.items():
+        if tag_errors(draft["text"]):
+            problems.append(f"u{k}: tags")
+        if re.search(r"\d", re.sub(r"<e>.*?</e>", " ", draft["text"])):
+            problems.append(f"u{k}: digits outside a name")
+    changed = sum(plain_words(rows[k]["asr"]) != plain_words(d["text"]) for k, d in drafts.items() if k < len(rows))
+    print(f"{len(drafts)}/{len(rows)} proposed, {changed} changed from PhoWhisper,", problems or "no problems")
+
+
+def work_minutes(saved_at: list[int]) -> float:
+    """Minutes of work from save times, ignoring breaks."""
+    times = sorted(saved_at)
+    return sum(min(b - a, IDLE_S) for a, b in itertools.pairwise(times)) / 60
+
+
+def draft_accuracy(rows: list[dict]) -> tuple[int, int, int]:
+    """Over finished utterances the draft changed: how many stayed as drafted, how many words the draft
+    changed, how many of those words the owner changed back or corrected further."""
+    kept = changed = wrong = 0
+    for row in rows:
+        marks = row["marks"]
+        if not row["done"] or not marks:
+            continue
+        final = plain_words(row["text"])
+        draft = plain_words(row["draft"])
+        kept += final == draft
+        changed += 1
+        matcher = difflib.SequenceMatcher(None, draft, final, autojunk=False)
+        wrong += sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag != "equal")
+    return kept, changed, wrong
+
+
 def status() -> None:
     selection = json.loads(SELECTION.read_text(encoding="utf-8"))
     saved = saved_edits(WORK / "corrections.jsonl")
@@ -220,14 +354,25 @@ def status() -> None:
             gaps += r["text"].count("[?]")
         print(f"{i:2} {seg['split']:5} {seg['channel']:6} {finished}/{len(rows)}" + (f"  tag errors: {bad}" if bad else ""))
     print(f"{done}/{total} utterances done, {gaps} unheard parts [?], {len(unsure)} unsure names")
+    for seg in page_data()["segments"]:
+        kept, changed, wrong = draft_accuracy(seg["rows"])
+        minutes = work_minutes([saved[r["id"]]["saved_at"] for r in seg["rows"] if r["id"] in saved])
+        if changed or minutes:
+            print(f"segment {seg['n']}: {minutes:.0f} min of work; of {changed} drafted changes finished, "
+                  f"{kept} kept as drafted, {wrong} words corrected after the draft")
     if unsure:
         print("unsure names:", "; ".join(sorted(set(unsure))))
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["select", "serve", "status"])
-    {"select": select, "serve": serve, "status": status}[ap.parse_args().cmd]()
+    ap.add_argument("cmd", choices=["select", "serve", "status", "hypotheses", "brief", "check"])
+    ap.add_argument("segment", nargs="?", type=int, help="segment number, for brief and check")
+    args = ap.parse_args()
+    if args.cmd in ("brief", "check"):
+        {"brief": brief, "check": check}[args.cmd](args.segment)
+    else:
+        {"select": select, "serve": serve, "status": status, "hypotheses": hypotheses}[args.cmd]()
 
 
 if __name__ == "__main__":

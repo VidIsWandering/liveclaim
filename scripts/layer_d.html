@@ -25,6 +25,11 @@
   .row.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .time { color: var(--mute); font-variant-numeric: tabular-nums; }
   .play { width: 100%; margin-top: 4px; }
+  .meta { grid-column: 2; font-size: 13px; color: var(--mute); }
+  .meta mark { background: #f6e3b4; color: inherit; padding: 0 2px; border-radius: 2px; }
+  .meta mark.guess { background: #f3c4bb; }
+  .meta .listen { color: var(--warn); font-weight: 600; }
+  .meta button { font-size: 12px; padding: 0 6px; margin-left: 6px; }
   textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 6px; resize: vertical; background: transparent; color: inherit; }
   .bad textarea { border-color: var(--warn); }
   kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; background: var(--panel); font-size: 13px; }
@@ -42,6 +47,7 @@
   <summary>Cách sửa</summary>
   <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> xong câu, sang câu sau và phát luôn. <kbd>Ctrl</kbd>+<kbd>Space</kbd> nghe lại. <kbd>Ctrl</kbd>+<kbd>E</kbd> bọc phần đang bôi đen bằng thẻ thực thể. <kbd>Ctrl</kbd>+<kbd>K</kbd> chèn <code>[?]</code>, hoặc thay phần đang bôi đen. Mọi thay đổi tự lưu.</p>
   <ul>
+    <li><b>Âm thanh là căn cứ duy nhất.</b> Claude không nghe được: bản nháp có thể đọc rất xuôi mà vẫn sai, nên hãy nghe hết từng câu. Dòng dưới ô chữ là lời PhoWhisper: <mark style="background:#f6e3b4">vàng</mark> là từ Claude đổi theo Zipformer, <mark style="background:#f3c4bb">đỏ</mark> là từ Claude tự đoán từ ngữ cảnh, cần nghe kỹ nhất.</li>
     <li>Viết đúng lời nghe được, kể cả từ đệm và từ lặp ("ờ", "nha", "nha nha"). Số viết bằng chữ. Không cần sửa dấu câu, chữ hoa.</li>
     <li><b>Tên sản phẩm, thương hiệu, thành phần</b> bọc <code>&lt;e&gt;…&lt;/e&gt;</code>. Biết cách viết thì viết đúng: <code>&lt;e&gt;niacinamide&lt;/e&gt;</code>. Xem danh mục và khung hình bên phải trước.</li>
     <li><b>Nghe được nhưng không biết viết, hoặc chỉ đoán</b>: ghi theo âm, thêm <code>?</code> trước thẻ đóng: <code>&lt;e&gt;ni a xi na mít?&lt;/e&gt;</code>. Đừng tra quá 20 giây; Claude sẽ gom các tên này lại, đề xuất cách viết để bạn xác nhận.</li>
@@ -122,6 +128,37 @@ function render() {
     ta.oninput = () => { row.text = ta.value; fit(ta); el.classList.toggle('bad', tagsBad(row.text)); };
     ta.onchange = () => save(row);
     el.append(left, ta);
+    if (row.marks || row.listen.length) {
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      if (row.marks) {
+        const line = document.createElement('div');
+        line.append('PhoWhisper: ');
+        row.marks.forEach(([w, flag]) => {
+          const node = document.createElement(flag ? 'mark' : 'span');
+          if (flag === 2) node.className = 'guess';
+          node.textContent = w;
+          line.append(node, ' ');
+        });
+        const undo = document.createElement('button');
+        undo.textContent = 'Dùng lại PhoWhisper';
+        undo.onclick = () => { ta.value = row.asr; ta.dispatchEvent(new Event('input')); save(row); ta.focus(); };
+        line.append(undo);
+        meta.append(line);
+      }
+      if (row.listen.length) {
+        const line = document.createElement('div');
+        line.className = 'listen';
+        line.textContent = 'Nghe kỹ: ' + row.listen.join(' · ');
+        meta.append(line);
+      }
+      if (row.why) {
+        const line = document.createElement('div');
+        line.textContent = row.why;
+        meta.append(line);
+      }
+      el.append(meta);
+    }
     rowsEl.append(el);
     fit(ta);
   });

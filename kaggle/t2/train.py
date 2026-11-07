@@ -1,6 +1,10 @@
-"""Kaggle kernel: T2 baseline. Word-level BIO tagging of claim spans over 6 aspects plus a 3-way risk
-head (docs/03-ai.md), compared across encoders and context, then the best ViSoBERT run is exported
-to ONNX int8 for the Spark UDF.
+"""Kaggle kernel: T2 baseline. Word-level tagging of claim spans over 6 aspects plus a 3-way risk head
+(docs/03-ai.md), compared across encoders, context and tag scheme, then the best run is exported to
+ONNX int8 for the Spark UDF.
+
+Gold spans are long (mean 12 words) and the first run predicted them in fragments, so same-aspect
+predictions a few words apart are merged and one-word leftovers dropped before scoring. IO tags have no
+begin tag, which removes the B/I confusion that splits a span; adjacent same-aspect spans then join.
 
 Input dataset: claims.jsonl from `liveclaim.dataset.claims`. Output in /kaggle/working/t2: metrics.json,
 val_predictions.jsonl, and model/ (model.int8.onnx, tokenizer.json, t2.json).
@@ -25,8 +29,9 @@ from transformers import AutoModel, AutoTokenizer, get_linear_schedule_with_warm
 
 ASPECTS = ["CONG_DUNG", "THANH_PHAN_AN_TOAN", "XUAT_XU_CHUNG_NHAN", "GIA", "KHUYEN_MAI", "BAO_HANH_DOI_TRA"]
 RISKS = ["KHONG_RUI_RO", "CAN_CAN_CU", "VI_PHAM"]
-TAGS = ["O"] + [f"{p}-{a}" for a in ASPECTS for p in "BI"]
-TAG_ID = {t: i for i, t in enumerate(TAGS)}
+SCHEMES = {"BIO": ["O"] + [f"{p}-{a}" for a in ASPECTS for p in "BI"], "IO": ["O"] + [f"I-{a}" for a in ASPECTS]}
+MERGE_GAP = 4  # same-aspect predictions at most this many words apart are one span
+MIN_WORDS = 2  # shorter predictions are dropped after merging
 MAX_LEN = 256
 MAX_CONTEXT_WORDS = 64
 EPOCHS = int(os.environ.get("EPOCHS", "10"))
@@ -34,20 +39,21 @@ BATCH = 16
 LR = 3e-5
 OUT = "/kaggle/working/t2"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-RUNS = [  # encoder, context utterances, seed
-    ("uitnlp/visobert", 2, 13), ("uitnlp/visobert", 2, 42),
-    ("uitnlp/visobert", 0, 13), ("uitnlp/visobert", 0, 42),
-    ("xlm-roberta-base", 2, 13),
+RUNS = [  # encoder, context utterances, seed, tag scheme
+    ("xlm-roberta-base", 0, 13, "BIO"), ("xlm-roberta-base", 0, 42, "BIO"),
+    ("xlm-roberta-base", 2, 13, "BIO"), ("xlm-roberta-base", 2, 42, "BIO"),
+    ("xlm-roberta-base", 0, 13, "IO"), ("xlm-roberta-base", 2, 13, "IO"),
+    ("uitnlp/visobert", 0, 13, "BIO"), ("uitnlp/visobert", 0, 13, "IO"),
 ]
 
 
 class T2(nn.Module):
-    def __init__(self, name: str):
+    def __init__(self, name: str, n_tags: int):
         super().__init__()
         self.encoder = AutoModel.from_pretrained(name)
         hidden = self.encoder.config.hidden_size
         self.dropout = nn.Dropout(0.1)
-        self.tags = nn.Linear(hidden, len(TAGS))
+        self.tags = nn.Linear(hidden, n_tags)
         self.risk = nn.Linear(hidden, len(RISKS))
 
     def forward(self, input_ids, attention_mask):
@@ -55,7 +61,7 @@ class T2(nn.Module):
         return self.tags(h), self.risk(h)
 
 
-def encode(tokenizer, ex: dict, context: int) -> dict:
+def encode(tokenizer, ex: dict, context: int, scheme: str = "BIO") -> dict:
     """Token ids, the first-subword position of each target word, and BIO labels at those positions."""
     words = ex["words"]
     ctx = [w for utt in ex["context"][len(ex["context"]) - context:] for w in utt][-MAX_CONTEXT_WORDS:] if context else []
@@ -70,13 +76,15 @@ def encode(tokenizer, ex: dict, context: int) -> dict:
     positions = [first.get(i, -1) for i in range(len(words))]
     tags = ["O"] * len(words)
     for a, b, aspect, _ in ex["spans"]:
-        tags[a] = f"B-{aspect}"
-        for i in range(a + 1, b):
+        for i in range(a, b):
             tags[i] = f"I-{aspect}"
+        if scheme == "BIO":
+            tags[a] = f"B-{aspect}"
+    tag_id = {t: i for i, t in enumerate(SCHEMES[scheme])}
     labels = [-100] * len(enc["input_ids"])
     for i, pos in enumerate(positions):
         if pos >= 0:
-            labels[pos] = TAG_ID[tags[i]]
+            labels[pos] = tag_id[tags[i]]
     return {"ids": enc["input_ids"], "positions": positions, "labels": labels, "ex": ex}
 
 
@@ -109,11 +117,22 @@ def span_risk(risk_tok: torch.Tensor, rows: torch.Tensor, masks: torch.Tensor) -
     return (risk_tok[rows] * masks.unsqueeze(-1)).sum(1) / masks.sum(1, keepdim=True)
 
 
-def decode(tag_ids: list[int]) -> list[tuple[int, int, str]]:
+def merge_spans(spans: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """Join same-aspect neighbours at most MERGE_GAP words apart, then drop one-word leftovers."""
+    out: list[list] = []
+    for a, b, aspect in sorted(spans):
+        if out and out[-1][2] == aspect and a - out[-1][1] <= MERGE_GAP:
+            out[-1][1] = b
+        else:
+            out.append([a, b, aspect])
+    return [(a, b, aspect) for a, b, aspect in out if b - a >= MIN_WORDS]
+
+
+def decode(tag_ids: list[int], tags: list[str]) -> list[tuple[int, int, str]]:
     """Spans (start, end, aspect) from word tags; an I- tag that continues nothing opens a span."""
     spans, start, aspect = [], None, None
     for i, t in enumerate([*tag_ids, 0]):
-        tag = TAGS[t]
+        tag = tags[t]
         kind, cur = (tag[0], tag[2:]) if t else ("O", None)
         if start is not None and (kind != "I" or cur != aspect):
             spans.append((start, i, aspect))
@@ -141,6 +160,18 @@ def macro_f1(gold: list[int], pred: list[int]) -> dict:
         tp = sum(g == i and p == i for g, p in zip(gold, pred))
         out[name] = prf(tp, sum(p == i for p in pred), sum(g == i for g in gold))
     return {"macro_f1": round(float(np.mean([v["f1"] for v in out.values()])), 4), **out}
+
+
+def word_level(preds: list[dict]) -> dict:
+    """Is each word inside a claim, and of the right aspect: free of boundary strictness."""
+    tp = n_pred = n_gold = 0
+    for d in preds:
+        gold = {i: s[2] for s in d["gold"] for i in range(s[0], s[1])}
+        pred = {i: s[2] for s in d["pred"] for i in range(s[0], s[1])}
+        n_pred += len(pred)
+        n_gold += len(gold)
+        tp += sum(gold.get(i) == aspect for i, aspect in pred.items())
+    return prf(tp, n_pred, n_gold)
 
 
 def score(preds: list[dict]) -> dict:
@@ -176,14 +207,14 @@ def score(preds: list[dict]) -> dict:
         risk_gold += [RISKS.index(g[3]) for g in gold]
         risk_pred += [RISKS.index(r) for r in d["gold_risk_pred"]]
     return {"strict": prf(tp_strict, n_pred, n_gold), "partial": prf(tp_partial, n_pred, n_gold),
-            "utterance_has_claim": prf(has_both, has_pred, has_gold),
+            "word_level": word_level(preds), "utterance_has_claim": prf(has_both, has_pred, has_gold),
             "per_aspect": {a: {"strict": prf(v[0], v[2], v[3])["f1"], "partial": prf(v[1], v[2], v[3])["f1"],
                                "n_gold": v[3]} for a, v in per.items()},
             "risk_on_gold_spans": macro_f1(risk_gold, risk_pred),
             "risk_end_to_end": macro_f1(e2e_gold, e2e_pred)}
 
 
-def word_outputs(item: dict, tag_logits: np.ndarray, risk_tok: np.ndarray) -> dict:
+def word_outputs(item: dict, tag_logits: np.ndarray, risk_tok: np.ndarray, scheme: str) -> dict:
     """Word tags, then spans with risk, for one example; words lost to truncation count as O."""
     pos = item["positions"]
     tags = [int(tag_logits[p].argmax()) if p >= 0 else 0 for p in pos]
@@ -194,12 +225,12 @@ def word_outputs(item: dict, tag_logits: np.ndarray, risk_tok: np.ndarray) -> di
 
     ex = item["ex"]
     return {"id": ex["id"], "gold": [tuple(s) for s in ex["spans"]],
-            "pred": [(a, b, asp, risk(a, b)) for a, b, asp in decode(tags)],
+            "pred": [(a, b, asp, risk(a, b)) for a, b, asp in merge_spans(decode(tags, SCHEMES[scheme]))],
             "gold_risk_pred": [risk(s[0], s[1]) for s in ex["spans"]]}
 
 
 @torch.no_grad()
-def evaluate(model, items: list[dict]) -> list[dict]:
+def evaluate(model, items: list[dict], scheme: str) -> list[dict]:
     model.eval()
     out = []
     for i in range(0, len(items), 32):
@@ -207,18 +238,19 @@ def evaluate(model, items: list[dict]) -> list[dict]:
         b = collate(chunk)
         tags, risk = model(b["ids"].to(DEVICE), b["mask"].to(DEVICE))
         tags, risk = tags.float().cpu().numpy(), risk.float().cpu().numpy()
-        out += [word_outputs(item, tags[r], risk[r]) for r, item in enumerate(chunk)]
+        out += [word_outputs(item, tags[r], risk[r], scheme) for r, item in enumerate(chunk)]
     return out
 
 
-def train_run(name: str, context: int, seed: int, train_ex: list[dict], val_ex: list[dict]):
+def train_run(name: str, context: int, seed: int, scheme: str, train_ex: list[dict], val_ex: list[dict]):
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     tokenizer = AutoTokenizer.from_pretrained(name, use_fast=True)
-    train_items = [encode(tokenizer, e, context) for e in train_ex]
-    val_items = [encode(tokenizer, e, context) for e in val_ex]
-    model = T2(name).to(DEVICE)
+    train_items = [encode(tokenizer, e, context, scheme) for e in train_ex]
+    val_items = [encode(tokenizer, e, context, scheme) for e in val_ex]
+    n_tags = len(SCHEMES[scheme])
+    model = T2(name, n_tags).to(DEVICE)
     steps = math.ceil(len(train_items) / BATCH) * EPOCHS
     optimizer = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=0.01)
     schedule = get_linear_schedule_with_warmup(optimizer, int(0.1 * steps), steps)
@@ -235,7 +267,7 @@ def train_run(name: str, context: int, seed: int, train_ex: list[dict], val_ex: 
         for i in range(0, len(train_items), BATCH):
             b = collate(train_items[i:i + BATCH])
             tags, risk = model(b["ids"].to(DEVICE), b["mask"].to(DEVICE))
-            loss = tag_loss(tags.view(-1, len(TAGS)), b["labels"].view(-1).to(DEVICE))
+            loss = tag_loss(tags.view(-1, n_tags), b["labels"].view(-1).to(DEVICE))
             if len(b["rows"]):
                 loss = loss + risk_loss(span_risk(risk, b["rows"].to(DEVICE), b["span_masks"].to(DEVICE)),
                                         b["risks"].to(DEVICE))
@@ -245,10 +277,10 @@ def train_run(name: str, context: int, seed: int, train_ex: list[dict], val_ex: 
             optimizer.step()
             schedule.step()
             total += loss.item()
-        preds = evaluate(model, val_items)
+        preds = evaluate(model, val_items, scheme)
         m = score(preds)
-        print(f"{name} ctx{context} seed{seed} epoch {epoch + 1}: loss {total / (len(train_items) / BATCH):.3f} "
-              f"strict {m['strict']['f1']} partial {m['partial']['f1']} "
+        print(f"{name} ctx{context} seed{seed} {scheme} epoch {epoch + 1}: loss {total / (len(train_items) / BATCH):.3f} "
+              f"strict {m['strict']['f1']} partial {m['partial']['f1']} word {m['word_level']['f1']} "
               f"risk {m['risk_on_gold_spans']['macro_f1']} ({time.time() - t0:.0f} s)", flush=True)
         if best is None or m["partial"]["f1"] > best["partial"]["f1"]:
             best = {**m, "epoch": epoch + 1}
@@ -258,14 +290,14 @@ def train_run(name: str, context: int, seed: int, train_ex: list[dict], val_ex: 
     return best, best_state, best_preds, tokenizer, val_items
 
 
-def export_onnx(name: str, state: dict, tokenizer, context: int, val_items: list[dict]) -> dict:
+def export_onnx(name: str, state: dict, tokenizer, context: int, scheme: str, val_items: list[dict]) -> dict:
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "onnx", "onnxruntime"], check=True)
     import onnxruntime as ort
     from onnxruntime.quantization import QuantType, quantize_dynamic
 
     out = f"{OUT}/model"
     os.makedirs(out, exist_ok=True)
-    model = T2(name)
+    model = T2(name, len(SCHEMES[scheme]))
     model.load_state_dict(state)
     model.eval()
     fp32 = "/kaggle/working/model.onnx"
@@ -277,14 +309,15 @@ def export_onnx(name: str, state: dict, tokenizer, context: int, val_items: list
     quantize_dynamic(fp32, f"{out}/model.int8.onnx", weight_type=QuantType.QInt8)
     tokenizer.save_pretrained(out)
     json.dump({"encoder": name, "context": context, "max_len": MAX_LEN, "max_context_words": MAX_CONTEXT_WORDS,
-               "tags": TAGS, "risks": RISKS}, open(f"{out}/t2.json", "w"), indent=1)
+               "tags": SCHEMES[scheme], "risks": RISKS, "merge_gap": MERGE_GAP, "min_words": MIN_WORDS},
+              open(f"{out}/t2.json", "w"), indent=1)
     session = ort.InferenceSession(f"{out}/model.int8.onnx", providers=["CPUExecutionProvider"])
     preds, t0 = [], time.time()
     for i in range(0, len(val_items), 8):
         chunk = val_items[i:i + 8]
         b = collate(chunk)
         tags, risk = session.run(None, {"input_ids": b["ids"].numpy(), "attention_mask": b["mask"].numpy()})
-        preds += [word_outputs(item, tags[r], risk[r]) for r, item in enumerate(chunk)]
+        preds += [word_outputs(item, tags[r], risk[r], scheme) for r, item in enumerate(chunk)]
     seconds = time.time() - t0
     return {**score(preds), "cpu_ms_per_utterance_kaggle": round(1000 * seconds / len(val_items), 1)}
 
@@ -298,23 +331,23 @@ def main() -> None:
     val_ex = [r for r in rows if r["fold"] in ("val", "dev")]
     print(len(train_ex), "train", len(val_ex), "val", flush=True)
     results, chosen = {}, None
-    for name, context, seed in RUNS:
-        key = f"{name.split('/')[-1]}_ctx{context}_seed{seed}"
-        best, state, preds, tokenizer, val_items = train_run(name, context, seed, train_ex, val_ex)
+    for name, context, seed, scheme in RUNS:
+        key = f"{name.split('/')[-1]}_ctx{context}_seed{seed}_{scheme}"
+        best, state, preds, tokenizer, val_items = train_run(name, context, seed, scheme, train_ex, val_ex)
         results[key] = best
         json.dump({"runs": results}, open(f"{OUT}/metrics.json", "w"), indent=1)
-        if "visobert" in name and (chosen is None or best["partial"]["f1"] > chosen[0]["partial"]["f1"]):
-            chosen = (best, state, preds, tokenizer, val_items, name, context, key)
+        if chosen is None or best["partial"]["f1"] > chosen[0]["partial"]["f1"]:
+            chosen = (best, state, preds, tokenizer, val_items, name, context, scheme, key)
         del state
         torch.cuda.empty_cache()
-    best, state, preds, tokenizer, val_items, name, context, key = chosen
+    best, state, preds, tokenizer, val_items, name, context, scheme, key = chosen
     words = {r["id"]: r["words"] for r in val_ex}
     with open(f"{OUT}/val_predictions.jsonl", "w", encoding="utf-8") as f:
         for p in preds:
             f.write(json.dumps({**p, "words": words[p["id"]]}, ensure_ascii=False) + "\n")
     summary = {"runs": results, "exported": key}
     try:
-        summary["onnx_int8"] = export_onnx(name, state, tokenizer, context, val_items)
+        summary["onnx_int8"] = export_onnx(name, state, tokenizer, context, scheme, val_items)
     except Exception as e:  # keep the training numbers if the export fails
         summary["onnx_error"] = repr(e)
         torch.save(state, f"{OUT}/state.pt")
