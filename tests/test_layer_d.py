@@ -4,7 +4,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
-from layer_d import pick_windows, saved_edits, segment_of, tag_errors
+from layer_d import (
+    frame_path,
+    nearest_frame,
+    pick_windows,
+    saved_edits,
+    segment_of,
+    tag_errors,
+    unsure_entities,
+)
 
 
 def windows():
@@ -46,3 +54,23 @@ def test_entity_tags_must_pair():
     assert tag_errors("</e>kem<e>")
     assert tag_errors("<e><e>a</e></e>")
     assert tag_errors("<e> </e>")
+
+
+def test_unsure_names_are_listed_and_unheard_ones_are_not():
+    text = "kem <e>ni a xi na mít?</e> với <e>[?]</e> và <e>BHA</e> nha [?]"
+    assert unsure_entities(text) == ["ni a xi na mít?"]
+    assert not tag_errors(text)
+
+
+def test_nearest_frame_picks_the_closest_time():
+    frames = [{"file": "keyframes/a.jpg"}, {"file": "keyframes/b.jpg"}]
+    assert nearest_frame(frames, [0, 5000], 3000) == "b.jpg"
+    assert nearest_frame(frames, [0, 5000], 9000) == "b.jpg"
+    assert nearest_frame([], [], 10) is None
+
+
+def test_frame_path_accepts_only_session_and_jpeg_names():
+    good = frame_path("/frame/CH103_20261018T040821Z/00_00001.jpg")
+    assert good.parts[-3:] == ("CH103_20261018T040821Z", "keyframes", "00_00001.jpg")
+    for url in ("/frame/../x.jpg", "/frame/CH1_a/../../etc/passwd", "/frame/CH1_a/x.png"):
+        assert frame_path(url).name == "no-such-file"

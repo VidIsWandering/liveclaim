@@ -6,10 +6,13 @@
 
 Six segments from train channels (hotword tuning) come first, then one from each test channel
 (reported WER). Every edit is appended to data/labeling/layer_d/corrections.jsonl on the spot; the
-last line of an utterance wins, so nothing is lost when the browser closes.
+last line of an utterance wins, so nothing is lost when the browser closes. The page shows the
+session catalog and the keyframe nearest each utterance, to help with names. Unsure names are marked
+rather than researched at length (docs/annotation-guideline.md §4); `status` lists them.
 """
 
 import argparse
+import bisect
 import json
 import random
 import re
@@ -24,6 +27,7 @@ ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 WINDOWS = Path("dataset/windows.json")
 SELECTION = Path("dataset/layer_d.json")
 TRANSCRIPTS = Path("data/transcripts/phowhisper")
+CATALOGS = Path("data/derived/catalog")
 WORK = Path("data/labeling/layer_d")
 PAGE = Path(__file__).with_name("layer_d.html")
 SEED = 363
@@ -105,6 +109,34 @@ def tag_errors(text: str) -> bool:
     return depth != 0 or bool(re.search(r"<e>\s*</e>", text))
 
 
+def unsure_entities(text: str) -> list[str]:
+    """Entities written as heard, marked with "?" before the closing tag."""
+    return re.findall(r"<e>([^<]*\?)</e>", text)
+
+
+def nearest_frame(frames: list[dict], times: list[int], ms: int) -> str | None:
+    """File name of the keyframe closest to a session time."""
+    if not frames:
+        return None
+    i = bisect.bisect_left(times, ms)
+    best = min((j for j in (i - 1, i) if 0 <= j < len(times)), key=lambda j: abs(times[j] - ms))
+    return Path(frames[best]["file"]).name
+
+
+def session_frames(session_id: str) -> tuple[list[dict], list[int]]:
+    path = ARCHIVE / session_id / "keyframes.jsonl"
+    frames = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    return frames, [f["session_ms"] for f in frames]
+
+
+def catalog_names(session_id: str) -> list[str]:
+    path = CATALOGS / f"{session_id}.json"
+    if not path.exists():
+        return []
+    products = json.loads(path.read_text(encoding="utf-8"))["products"]
+    return [p["name"] for p in products if p.get("name")]
+
+
 def page_data() -> dict:
     selection = json.loads(SELECTION.read_text(encoding="utf-8"))
     saved = saved_edits(WORK / "corrections.jsonl")
@@ -112,12 +144,24 @@ def page_data() -> dict:
     for i, seg in enumerate(selection["segments"], 1):
         lines = (TRANSCRIPTS / f"{seg['session_id']}.jsonl").read_text(encoding="utf-8").splitlines()
         text = {r["utterance_id"]: r["text"] for r in map(json.loads, lines)}
-        times = {u["utterance_id"]: u["session_ms"] for u in read_utterances(seg["session_id"])}
-        rows = [{"id": u, "ms": times[u] - seg["start_ms"], "asr": text.get(u, ""),
-                 "text": saved.get(u, {}).get("text", text.get(u, "")), "done": saved.get(u, {}).get("done", False)}
+        utts = {u["utterance_id"]: u for u in read_utterances(seg["session_id"])}
+        frames, frame_times = session_frames(seg["session_id"])
+        rows = [{"id": u, "ms": utts[u]["session_ms"] - seg["start_ms"], "asr": text.get(u, ""),
+                 "text": saved.get(u, {}).get("text", text.get(u, "")), "done": saved.get(u, {}).get("done", False),
+                 "frame": nearest_frame(frames, frame_times, utts[u]["session_ms"] + utts[u]["duration_ms"] // 2)}
                 for u in seg["utterances"]]
-        segments.append({"n": i, "split": seg["split"], "channel": seg["channel"], "rows": rows})
+        segments.append({"n": i, "split": seg["split"], "channel": seg["channel"], "session": seg["session_id"],
+                         "catalog": catalog_names(seg["session_id"]), "rows": rows})
     return {"segments": segments}
+
+
+def frame_path(url: str) -> Path:
+    """/frame/<session>/<file> to the archived keyframe; anything else maps to a path that is absent."""
+    session, _, name = url.rpartition("/")
+    session = session.rpartition("/")[2]
+    if re.fullmatch(r"CH\w+", session) and re.fullmatch(r"[\w-]+\.jpg", name):
+        return ARCHIVE / session / "keyframes" / name
+    return ARCHIVE / "no-such-file"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -135,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(json.dumps(page_data(), ensure_ascii=False).encode(), "application/json")
         elif self.path.startswith("/audio/") and (clip := WORK / "audio" / Path(self.path).name).exists():
             self.reply(clip.read_bytes(), "audio/flac")
+        elif self.path.startswith("/frame/") and (frame := frame_path(self.path)).exists():
+            self.reply(frame.read_bytes(), "image/jpeg")
         else:
             self.send_error(404)
 
@@ -161,14 +207,21 @@ def status() -> None:
     selection = json.loads(SELECTION.read_text(encoding="utf-8"))
     saved = saved_edits(WORK / "corrections.jsonl")
     total = done = 0
+    unsure: list[str] = []
+    gaps = 0
     for i, seg in enumerate(selection["segments"], 1):
         rows = [saved.get(u) for u in seg["utterances"]]
         finished = sum(1 for r in rows if r and r["done"])
         bad = [r["utterance_id"] for r in rows if r and tag_errors(r["text"])]
         total += len(rows)
         done += finished
+        for r in filter(None, rows):
+            unsure += unsure_entities(r["text"])
+            gaps += r["text"].count("[?]")
         print(f"{i:2} {seg['split']:5} {seg['channel']:6} {finished}/{len(rows)}" + (f"  tag errors: {bad}" if bad else ""))
-    print(f"{done}/{total} utterances done")
+    print(f"{done}/{total} utterances done, {gaps} unheard parts [?], {len(unsure)} unsure names")
+    if unsure:
+        print("unsure names:", "; ".join(sorted(set(unsure))))
 
 
 def main() -> None:

@@ -11,9 +11,15 @@
   header h1 { font-size: 16px; margin: 0; }
   select, button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; cursor: pointer; }
   #progress { color: var(--mute); margin-left: auto; }
-  #rules { max-width: 960px; margin: 12px auto 0; padding: 0 16px; color: var(--mute); }
+  #rules { max-width: 1240px; margin: 12px auto 0; padding: 0 16px; color: var(--mute); }
   #rules summary { cursor: pointer; color: var(--ink); }
-  main { max-width: 960px; margin: 8px auto 48px; padding: 0 16px; }
+  #layout { max-width: 1240px; margin: 8px auto 48px; padding: 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+  #side { position: sticky; top: 60px; max-height: calc(100vh - 72px); overflow: auto; }
+  #side h2 { font-size: 14px; margin: 6px 0; }
+  #frame { width: 100%; max-height: 46vh; object-fit: contain; background: #000; border-radius: 4px; display: block; cursor: zoom-in; }
+  #catalog { margin: 0; padding-left: 18px; color: var(--mute); font-size: 13px; }
+  #saveError { display: none; background: var(--warn); color: #fff; padding: 6px 16px; }
+  @media (max-width: 860px) { #layout { grid-template-columns: 1fr; } #side { position: static; max-height: none; } #frame { max-width: 300px; } }
   .row { display: grid; grid-template-columns: 56px 1fr; gap: 8px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; margin-top: 6px; }
   .row.done { background: var(--done); }
   .row.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -31,17 +37,28 @@
   <label>Tốc độ <select id="speed"><option>1</option><option>0.85</option><option>0.7</option></select></label>
   <span id="progress"></span>
 </header>
+<div id="saveError" role="alert">Chưa lưu được vào máy. Kiểm tra lệnh <code>scripts/layer_d.py serve</code> còn chạy không; đừng đóng trang.</div>
 <details id="rules" open>
   <summary>Cách sửa</summary>
-  <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> xong câu, sang câu sau và phát luôn. <kbd>Ctrl</kbd>+<kbd>Space</kbd> nghe lại. <kbd>Ctrl</kbd>+<kbd>E</kbd> bọc phần đang bôi đen bằng thẻ thực thể. Mọi thay đổi tự lưu.</p>
+  <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> xong câu, sang câu sau và phát luôn. <kbd>Ctrl</kbd>+<kbd>Space</kbd> nghe lại. <kbd>Ctrl</kbd>+<kbd>E</kbd> bọc phần đang bôi đen bằng thẻ thực thể. <kbd>Ctrl</kbd>+<kbd>K</kbd> chèn <code>[?]</code>, hoặc thay phần đang bôi đen. Mọi thay đổi tự lưu.</p>
   <ul>
-    <li>Viết đúng lời nghe được, kể cả từ đệm và từ lặp ("ờ", "nha", "nha nha"). Số viết bằng chữ.</li>
-    <li>Bọc tên sản phẩm, thương hiệu, thành phần bằng <code>&lt;e&gt;…&lt;/e&gt;</code>, viết đúng chính tả thật (ví dụ <code>&lt;e&gt;niacinamide&lt;/e&gt;</code>).</li>
-    <li>Không cần sửa dấu câu, chữ hoa: khi tính WER chúng bị bỏ.</li>
-    <li>Đoạn không nghe ra thì thay bằng <code>[?]</code>; câu đó không tính vào WER. Không có lời người bán thì xóa trắng.</li>
+    <li>Viết đúng lời nghe được, kể cả từ đệm và từ lặp ("ờ", "nha", "nha nha"). Số viết bằng chữ. Không cần sửa dấu câu, chữ hoa.</li>
+    <li><b>Tên sản phẩm, thương hiệu, thành phần</b> bọc <code>&lt;e&gt;…&lt;/e&gt;</code>. Biết cách viết thì viết đúng: <code>&lt;e&gt;niacinamide&lt;/e&gt;</code>. Xem danh mục và khung hình bên phải trước.</li>
+    <li><b>Nghe được nhưng không biết viết, hoặc chỉ đoán</b>: ghi theo âm, thêm <code>?</code> trước thẻ đóng: <code>&lt;e&gt;ni a xi na mít?&lt;/e&gt;</code>. Đừng tra quá 20 giây; Claude sẽ gom các tên này lại, đề xuất cách viết để bạn xác nhận.</li>
+    <li><b>Không nghe ra</b>: <code>[?]</code> chỉ thay đúng phần đó, giữ phần còn lại của câu. Biết chỗ đó là tên sản phẩm thì ghi <code>&lt;e&gt;[?]&lt;/e&gt;</code>.</li>
+    <li><b>Tên người</b> (người bán, người xem được đọc tên): ghi theo âm, không bọc thẻ, không cần tra.</li>
+    <li>Hai người nói chồng: ghi người chính, thêm <code>[chồng tiếng]</code>. Không có lời người bán: xóa trắng.</li>
   </ul>
 </details>
-<main id="rows"></main>
+<div id="layout">
+  <main id="rows"></main>
+  <aside id="side">
+    <h2>Khung hình lúc nói</h2>
+    <a id="frameLink" target="_blank" rel="noopener"><img id="frame" alt="Khung hình gần câu đang sửa"></a>
+    <h2>Danh mục phiên</h2>
+    <ol id="catalog"></ol>
+  </aside>
+</div>
 <audio id="player"></audio>
 <script>
 const player = document.getElementById('player');
@@ -54,7 +71,14 @@ const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return String
 const tagsBad = t => { let d = 0; for (const m of t.matchAll(/<\/?e>/g)) { d += m[0] === '<e>' ? 1 : -1; if (d < 0 || d > 1) return true; } return d !== 0; };
 
 function save(row) {
-  return fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: row.id, text: row.text, done: row.done }) });
+  const failed = show => { document.getElementById('saveError').style.display = show ? 'block' : 'none'; };
+  return fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: row.id, text: row.text, done: row.done }) })
+    .then(r => failed(!r.ok)).catch(() => failed(true));
+}
+function showFrame(row) {
+  const url = row.frame ? `/frame/${seg.session}/${row.frame}` : '';
+  document.getElementById('frame').src = url;
+  document.getElementById('frameLink').href = url;
 }
 function progress() {
   const all = segments.flatMap(s => s.rows);
@@ -66,6 +90,7 @@ function focusRow(i, playIt) {
   if (i < 0 || i >= seg.rows.length) return;
   cur = i;
   [...rowsEl.children].forEach((el, j) => el.classList.toggle('current', j === i));
+  showFrame(seg.rows[i]);
   const el = rowsEl.children[i];
   el.scrollIntoView({ block: 'center' });
   el.querySelector('textarea').focus();
@@ -79,6 +104,9 @@ function play(i) {
 function fit(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; }
 function render() {
   rowsEl.innerHTML = '';
+  const catalog = document.getElementById('catalog');
+  catalog.innerHTML = '';
+  seg.catalog.forEach(name => { const li = document.createElement('li'); li.textContent = name; catalog.append(li); });
   seg.rows.forEach((row, i) => {
     const el = document.createElement('div');
     el.className = 'row' + (row.done ? ' done' : '');
@@ -90,7 +118,7 @@ function render() {
     left.append(btn);
     const ta = document.createElement('textarea');
     ta.value = row.text; ta.rows = 2;
-    ta.onfocus = () => { cur = i; [...rowsEl.children].forEach((c, j) => c.classList.toggle('current', j === i)); };
+    ta.onfocus = () => { cur = i; showFrame(row); [...rowsEl.children].forEach((c, j) => c.classList.toggle('current', j === i)); };
     ta.oninput = () => { row.text = ta.value; fit(ta); el.classList.toggle('bad', tagsBad(row.text)); };
     ta.onchange = () => save(row);
     el.append(left, ta);
@@ -115,6 +143,14 @@ document.addEventListener('keydown', e => {
   } else if (e.code === 'Space') {
     e.preventDefault();
     play(cur);
+  } else if (e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    const ta = rowsEl.children[cur].querySelector('textarea');
+    const a = ta.selectionStart, b = ta.selectionEnd;
+    ta.value = ta.value.slice(0, a) + '[?]' + ta.value.slice(b);
+    ta.selectionStart = ta.selectionEnd = a + 3;
+    ta.dispatchEvent(new Event('input'));
+    save(seg.rows[cur]);
   } else if (e.key.toLowerCase() === 'e') {
     e.preventDefault();
     const ta = rowsEl.children[cur].querySelector('textarea');
