@@ -27,13 +27,15 @@ PARTITIONS = 16  # up to 16 concurrent replayed sessions (docs/00-tong-quan.md)
 
 
 def ensure_topics(bootstrap: str, partitions: int = PARTITIONS) -> None:
+    """Every topic, replicated on up to three brokers (docs/04-he-thong.md §10: the factor follows the cluster)."""
     admin = AdminClient({"bootstrap.servers": bootstrap})
-    existing = set(admin.list_topics(timeout=10).topics)
-    new = [NewTopic(t, num_partitions=partitions, replication_factor=1) for t in (*TOPICS, *DERIVED_TOPICS)
-           if t not in existing]
+    meta = admin.list_topics(timeout=10)
+    replicas = min(3, len(meta.brokers))
+    new = [NewTopic(t, num_partitions=partitions, replication_factor=replicas) for t in (*TOPICS, *DERIVED_TOPICS)
+           if t not in meta.topics]
     for topic, future in admin.create_topics(new).items() if new else []:
         future.result()
-        print(f"created topic {topic}")
+        print(f"created topic {topic} with {replicas} replicas")
 
 
 async def play(producer: Producer, messages: list[Message], t0: float, speed: float, offset_ms: int) -> int:

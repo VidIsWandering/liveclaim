@@ -74,6 +74,7 @@ services:
     environment:
       SPARK_NO_DAEMONIZE: "true"
       PYTHONPATH: /opt/liveclaim/src
+      KAFKA_BOOTSTRAP: kafka:9092
     ports: ["27077:7077", "28080:8080", "24040:4040"]
 
   spark-worker:

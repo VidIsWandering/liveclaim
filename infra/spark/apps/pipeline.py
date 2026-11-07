@@ -30,7 +30,7 @@ from pyspark.sql import functions as F
 from pyspark.sql import types as T
 from pyspark.sql.streaming.state import GroupState, GroupStateTimeout
 
-KAFKA = "kafka:9092"
+KAFKA = os.environ.get("KAFKA_BOOTSTRAP", "kafka:9092")  # three brokers in the failure-test topology
 CHECKPOINTS = "hdfs://namenode:8020/liveclaim/_checkpoints"
 ASR_URL = "http://asr:8000/transcribe"
 ASR_BATCH = 16

@@ -1,0 +1,102 @@
+# Failure-test topology (docs/05-danh-gia.md §4): three Kafka brokers with replication 3 and two Spark workers,
+# so one of each can die while the pipeline keeps going. Used on top of the main file:
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.cluster.yml --profile core ... up -d
+# The brokers keep their data in their own volumes, apart from the single-broker development cluster.
+x-broker: &broker
+  image: apache/kafka:4.3.1
+  profiles: [core]
+  environment: &broker-env
+    CLUSTER_ID: bB8OOostTl-afD0rHg9KWw  # base64 of a fixed UUID, as KRaft requires
+    KAFKA_PROCESS_ROLES: broker,controller
+    KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093,2@kafka-2:9093,3@kafka-3:9093
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+    KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+    KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+    KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+    KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+    KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+    KAFKA_MIN_INSYNC_REPLICAS: 2
+    KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    KAFKA_HEAP_OPTS: -Xms512m -Xmx1g
+
+x-cluster-env: &cluster-env
+  KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+
+services:
+  kafka:
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+    volumes: [kafka-cluster-1:/var/lib/kafka/data]
+
+  kafka-2:
+    <<: *broker
+    container_name: liveclaim-kafka-2
+    ports: ["29093:29093"]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29093,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-2:9092,EXTERNAL://localhost:29093
+    volumes: [kafka-cluster-2:/var/lib/kafka/data]
+
+  kafka-3:
+    <<: *broker
+    container_name: liveclaim-kafka-3
+    ports: ["29094:29094"]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:9092,EXTERNAL://localhost:29094
+    volumes: [kafka-cluster-3:/var/lib/kafka/data]
+
+  spark-master:
+    environment: *cluster-env
+
+  spark-worker:
+    environment:
+      <<: *cluster-env
+      SPARK_WORKER_CORES: 2
+
+  spark-worker-2:
+    image: liveclaim/spark:4.1.3
+    profiles: [core]
+    container_name: liveclaim-spark-worker-2
+    hostname: spark-worker-2
+    user: root
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    depends_on: [spark-master]
+    environment:
+      <<: *cluster-env
+      SPARK_NO_DAEMONIZE: "true"
+      PYTHONPATH: /opt/liveclaim/src
+      T2_MODE: ${T2_MODE:-embedded}
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 4g
+    volumes:
+      - ./spark/apps:/opt/liveclaim/apps:ro
+      - ./spark/conf/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+      - ../src:/opt/liveclaim/src:ro
+      - ../models/t2:/opt/liveclaim/models/t2:ro
+      - ivy-cache:/opt/ivy
+
+  sink:
+    environment:
+      KAFKA: kafka:9092,kafka-2:9092,kafka-3:9092
+
+  assessor:
+    environment:
+      KAFKA: kafka:9092,kafka-2:9092,kafka-3:9092
+
+  dashboard:
+    environment:
+      KAFKA: kafka:9092,kafka-2:9092,kafka-3:9092
+
+volumes:
+  kafka-cluster-1:
+  kafka-cluster-2:
+  kafka-cluster-3:
