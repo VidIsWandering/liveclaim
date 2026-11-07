@@ -1,0 +1,60 @@
+-- Serving tables of the dashboard (docs/04-he-thong.md §5). Delta Lake keeps the full history.
+CREATE TABLE sessions (
+    session_id   text PRIMARY KEY,
+    channel_code text,
+    group_name   text,
+    title        text,
+    started_ms   bigint,
+    last_ms      bigint,
+    ended        boolean NOT NULL DEFAULT false
+);
+
+CREATE TABLE claims (
+    claim_id      text PRIMARY KEY,
+    session_id    text NOT NULL,
+    utterance_id  text NOT NULL,
+    start_ms      bigint NOT NULL,
+    end_ms        bigint NOT NULL,
+    text          text NOT NULL,
+    aspect        text NOT NULL,
+    risk          text NOT NULL,
+    risk_score    double precision,
+    product       text,
+    product_score double precision,
+    pinned        text,
+    rules         text[] NOT NULL DEFAULT '{}',
+    basis         text[] NOT NULL DEFAULT '{}',
+    emitted_ms    bigint,
+    transcribed_ms bigint,
+    claimed_ms    bigint,
+    judged_ms     bigint
+);
+CREATE INDEX claims_session ON claims (session_id, start_ms);
+
+CREATE TABLE alerts (
+    alert_id     text PRIMARY KEY,
+    kind         text NOT NULL,
+    session_id   text NOT NULL,
+    product      text,
+    risk         text,
+    claim_ids    text[] NOT NULL,
+    texts        text[] NOT NULL,
+    rules        text[] NOT NULL DEFAULT '{}',
+    basis        text[] NOT NULL DEFAULT '{}',
+    utterance_id text,
+    start_ms     bigint,
+    end_ms       bigint,
+    emitted_ms   bigint,
+    created_ms   bigint,
+    status       text NOT NULL DEFAULT 'open',  -- open, confirmed, dismissed
+    reviewed_at  timestamptz,
+    note         text
+);
+CREATE INDEX alerts_open ON alerts (status, created_ms DESC);
+
+CREATE TABLE keyframes (
+    session_id text NOT NULL,
+    t_ms       bigint NOT NULL,
+    image_path text NOT NULL,
+    PRIMARY KEY (session_id, t_ms)
+);

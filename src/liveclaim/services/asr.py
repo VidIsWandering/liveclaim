@@ -8,6 +8,11 @@ Stateless apart from caches, so it scales out behind a load balancer. Kafka only
 session: hotwords are set per stream, from the session's catalog (measured 07/11/2026: no state leaks
 between streams and decoding time is unchanged). A clip that cannot be read comes back with "error"
 instead of failing the batch.
+
+A request carries a batch but streams are decoded one by one. Measured on 07/11/2026: decoding in a batch of
+16 is slower (real-time factor 0.048 against 0.027, padding to the longest clip), no more accurate, and changes
+the text of 32 utterances out of 48, because int8 activations are scaled per batch. Replayed audio must give the
+same text, or claims would get new ids (docs/04-he-thong.md §1, principle 4).
 """
 
 from __future__ import annotations
@@ -112,8 +117,8 @@ class Transcriber:
             result["audio_s"] = round(len(audio) / SAMPLE_RATE, 3)
         started = time.perf_counter()
         with self.lock:
-            if streams:
-                self.recognizer.decode_streams(streams)
+            for stream in streams:
+                self.recognizer.decode_stream(stream)
         self.counters["decode_ms"] += int((time.perf_counter() - started) * 1000)
         for stream, result in zip(streams, targets, strict=True):
             result["text"] = stream.result.text

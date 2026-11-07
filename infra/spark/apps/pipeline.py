@@ -5,6 +5,7 @@ application, so that they share the worker's cores through FAIR pools.
 
 Q1  lc.utterance -> ASR service -> lc.transcript   (Served, T1)
 Q2  lc.transcript + lc.shopping -> claims with their product -> lc.claim   (Embedded T2, T3; state per session)
+Q3  lc.claim -> lc.verdict for every claim, lc.alert when an alert rule fires  (state per session)
 
 Q2 reads both topics in one source and keeps per session the HMM belief over the catalog (T3), the card
 changes, and the last utterances if the T2 model reads context. Rows of one group arrive unordered inside
@@ -15,6 +16,7 @@ clock, so latency comes from data alone (principle 6).
 
 import hashlib
 import json
+import math
 import sys
 import time
 from collections.abc import Iterator
@@ -77,27 +79,17 @@ CLAIM = T.StructType([
 SESSION_EVENT = T.StructType([*TRANSCRIPT.fields, T.StructField("kind", T.StringType()),
                               T.StructField("product_id", T.StringType())])
 SESSION_STATE = T.StructType([T.StructField("json", T.StringType())])
-_extractor = None
-_catalogs: dict[str, tuple[list, list, dict]] = {}
 
 
 def extractor():
-    """The model, once per Python worker: Spark reuses workers across batches."""
-    global _extractor
-    if _extractor is None:
-        from liveclaim.t2 import ClaimExtractor
-        _extractor = ClaimExtractor(T2_MODEL)
-    return _extractor
+    from liveclaim.t2 import shared_extractor
+    return shared_extractor(T2_MODEL)
 
 
 def load_catalog(session_id: str) -> tuple[list, list, dict]:
-    """Product codes, names, and TikTok product id -> code, once per session per worker."""
-    if session_id not in _catalogs:
-        res = requests.get(f"{WEBHDFS}/{session_id}/catalog.json?op=OPEN&user.name=root", timeout=30)
-        products = res.json()["products"] if res.status_code == 200 else []
-        _catalogs[session_id] = ([p["code"] for p in products], [p.get("name") or "" for p in products],
-                                 {str(p["product_id"]): p["code"] for p in products})
-    return _catalogs[session_id]
+    """Product codes, names, and TikTok product id -> code, through a per-process cache (see shared_extractor)."""
+    from liveclaim.t3 import session_catalog
+    return session_catalog(session_id, WEBHDFS)
 
 
 def post_with_retry(http: requests.Session, body: dict) -> list[dict]:
@@ -154,7 +146,10 @@ def session_claims(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState
         recent = [*recent, text][-model.context:] if model.context else []
     now = int(time.time() * 1000)
     out = []
-    for claims, row in zip(model.extract(items), utts.itertuples(index=False), strict=True):
+    # One utterance per call: int8 activations are scaled per batch, so a batch's other utterances would shift
+    # the spans, and a replayed utterance would get new claim ids (principle 4).
+    extracted = [model.extract([item])[0] for item in items]
+    for claims, row in zip(extracted, utts.itertuples(index=False), strict=True):
         pinned = pins.at(int(row.end_ms))
         product, score = tracker.step(row.text, pinned) if tracker else (None, None)
         for c in claims:
@@ -169,6 +164,35 @@ def session_claims(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState
     state.setTimeoutDuration(SESSION_IDLE_MS)
     if out:
         yield pd.DataFrame(out, columns=CLAIM.fieldNames())
+
+
+def clean(value):
+    """JSON-safe value of a pandas cell: NaN is null, numpy scalars are Python numbers."""
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    return value.item() if hasattr(value, "item") else value
+
+
+def session_alerts(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState) -> Iterator[pd.DataFrame]:
+    """A verdict for each claim, and the alerts it fires. Rows go to their topic through the `topic` column."""
+    from liveclaim.alerts import AlertRules, judge
+
+    if state.hasTimedOut:
+        state.remove()
+        return
+    rules = AlertRules(json.loads(state.get[0]) if state.exists else None)
+    rows = pd.concat(list(frames)).sort_values("end_ms")
+    now = int(time.time() * 1000)
+    out = []
+    for record in rows.to_dict("records"):
+        verdict = judge({k: clean(v) for k, v in record.items()})
+        out.append(("lc.verdict", key[0], json.dumps({**verdict, "judged_ms": now}, ensure_ascii=False)))
+        out += [("lc.alert", key[0], json.dumps({**alert, "created_ms": now}, ensure_ascii=False))
+                for alert in rules.on_claim(verdict)]
+    state.update((json.dumps(rules.state(), ensure_ascii=False),))
+    state.setTimeoutDuration(SESSION_IDLE_MS)
+    if out:
+        yield pd.DataFrame(out, columns=["topic", "key", "value"])
 
 
 def read_topic(spark: SparkSession, topic: str, schema: T.StructType):
@@ -195,7 +219,17 @@ def q2(spark: SparkSession):
     return to_kafka(claims, "lc.claim", "q2_products", "2 seconds")
 
 
-QUERIES = {"q1": q1, "q2": q2}
+def q3(spark: SparkSession):
+    routed = T.StructType([T.StructField(n, T.StringType()) for n in ("topic", "key", "value")])
+    rows = (read_topic(spark, "lc.claim", CLAIM).groupBy("session_id")
+            .applyInPandasWithState(session_alerts, routed, SESSION_STATE, "append",
+                                    GroupStateTimeout.ProcessingTimeTimeout))
+    return (rows.writeStream.format("kafka").option("kafka.bootstrap.servers", KAFKA)
+            .option("checkpointLocation", f"{CHECKPOINTS}/q3_alerts").queryName("q3_alerts")
+            .trigger(processingTime="2 seconds").start())
+
+
+QUERIES = {"q1": q1, "q2": q2, "q3": q3}
 
 
 if __name__ == "__main__":

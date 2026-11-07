@@ -121,3 +121,14 @@ class ClaimExtractor:
             claims.append(Claim(start, end, " ".join(words[start:end]), aspect, self.risks[best],
                                 round(float(probs[best]), 4)))
         return claims
+
+
+_shared: dict[str, ClaimExtractor] = {}
+
+
+def shared_extractor(model_dir: str) -> ClaimExtractor:
+    """One model per process. The cache must live in an imported module: a function that Spark ships by value
+    arrives with fresh globals in every task, so a global of the application file reloads the model each time."""
+    if model_dir not in _shared:
+        _shared[model_dir] = ClaimExtractor(model_dir)
+    return _shared[model_dir]

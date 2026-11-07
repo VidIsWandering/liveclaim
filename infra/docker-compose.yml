@@ -86,8 +86,8 @@ services:
     environment:
       SPARK_NO_DAEMONIZE: "true"
       PYTHONPATH: /opt/liveclaim/src
-      SPARK_WORKER_CORES: 2
-      SPARK_WORKER_MEMORY: 3g
+      SPARK_WORKER_CORES: ${SPARK_WORKER_CORES:-4}
+      SPARK_WORKER_MEMORY: 4g
     ports: ["28081:8081"]
 
   asr:
@@ -108,6 +108,51 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
+
+  postgres:
+    profiles: [serve]
+    image: postgres:16-alpine
+    container_name: liveclaim-postgres
+    environment:
+      POSTGRES_DB: liveclaim
+      POSTGRES_USER: liveclaim
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-liveclaim}  # local development only
+    ports: ["25432:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U liveclaim"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  sink:
+    profiles: [serve]
+    image: liveclaim/app:dev
+    build:
+      context: ..
+      dockerfile: infra/services/app.Dockerfile
+    container_name: liveclaim-sink
+    command: ["python", "-m", "liveclaim.services.sink"]
+    environment: &app-env
+      DATABASE_URL: postgresql://liveclaim:${POSTGRES_PASSWORD:-liveclaim}@postgres:5432/liveclaim
+      KAFKA: kafka:9092
+      WEBHDFS_URL: http://namenode:9870
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+
+  dashboard:
+    profiles: [serve]
+    image: liveclaim/app:dev
+    container_name: liveclaim-dashboard
+    command: ["streamlit", "run", "src/liveclaim/dashboard/app.py", "--server.port=8501", "--server.address=0.0.0.0",
+              "--server.headless=true", "--browser.gatherUsageStats=false", "--client.toolbarMode=minimal"]
+    environment: *app-env
+    ports: ["28501:8501"]
+    depends_on:
+      postgres: {condition: service_healthy}
 
   llm:
     profiles: [llm]
@@ -139,6 +184,7 @@ services:
       - ../data/labeling:/label-studio/files/labeling:ro
 
 volumes:
+  postgres-data:
   label-studio-data:
   kafka-data:
   namenode-data:

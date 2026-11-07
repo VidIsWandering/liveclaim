@@ -23,9 +23,8 @@ class FakeRecognizer:
     def create_stream(self, hotwords=""):
         return FakeStream(hotwords)
 
-    def decode_streams(self, streams):
-        for s in streams:
-            s.result = type("R", (), {"text": f"{s.samples}|{s.hotwords}"})
+    def decode_stream(self, s):
+        s.result = type("R", (), {"text": f"{s.samples}|{s.hotwords}"})
 
 
 def flac(seconds=0.5, rate=16000):

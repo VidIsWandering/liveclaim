@@ -133,3 +133,18 @@ class ProductTracker:
         self.belief = forward_step(self.belief, emissions(score, pin_index, self.params), self.trans)
         best = int(self.belief.argmax())
         return self.states[best], float(self.belief[best])
+
+
+_catalogs: dict[str, tuple[list, list, dict]] = {}
+
+
+def session_catalog(session_id: str, webhdfs: str) -> tuple[list, list, dict]:
+    """Product codes, names, and TikTok product id -> code, once per session per process."""
+    import requests
+
+    if session_id not in _catalogs:
+        res = requests.get(f"{webhdfs}/{session_id}/catalog.json?op=OPEN&user.name=root", timeout=30)
+        products = res.json()["products"] if res.status_code == 200 else []
+        _catalogs[session_id] = ([p["code"] for p in products], [p.get("name") or "" for p in products],
+                                 {str(p["product_id"]): p["code"] for p in products})
+    return _catalogs[session_id]

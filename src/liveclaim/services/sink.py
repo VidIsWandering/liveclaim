@@ -1,0 +1,91 @@
+"""Kafka to PostgreSQL for the dashboard (docs/04-he-thong.md §1, principle 5: the fast path).
+
+A plain consumer, not a Spark query: the alert path should not wait for a micro-batch, and the worker
+cores are the scarce resource. Offsets are committed after the rows are written, so a crash replays
+messages; every write is an upsert by id, so a replay changes nothing. A moderator's decision survives,
+because an alert that exists is left alone.
+
+    python -m liveclaim.services.sink
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+
+import psycopg
+from confluent_kafka import Consumer
+
+TOPICS = ["lc.session", "lc.keyframe", "lc.verdict", "lc.alert"]
+BATCH = 200
+
+SESSION = """
+INSERT INTO sessions (session_id, channel_code, group_name, title, started_ms, last_ms, ended)
+VALUES (%(session_id)s, %(channel_code)s, %(group)s, %(title)s, %(started_ms)s, %(t_ms)s, %(ended)s)
+ON CONFLICT (session_id) DO UPDATE SET last_ms = GREATEST(sessions.last_ms, EXCLUDED.last_ms),
+    ended = EXCLUDED.ended OR (sessions.ended AND EXCLUDED.last_ms <= sessions.last_ms)
+"""
+KEYFRAME = """
+INSERT INTO keyframes (session_id, t_ms, image_path) VALUES (%(session_id)s, %(t_ms)s, %(image_path)s)
+ON CONFLICT DO NOTHING
+"""
+VERDICT = """
+INSERT INTO claims (claim_id, session_id, utterance_id, start_ms, end_ms, text, aspect, risk, risk_score, product,
+    product_score, pinned, rules, basis, emitted_ms, transcribed_ms, claimed_ms, judged_ms)
+VALUES (%(claim_id)s, %(session_id)s, %(utterance_id)s, %(start_ms)s, %(end_ms)s, %(text)s, %(aspect)s, %(risk)s,
+    %(risk_score)s, %(product)s, %(product_score)s, %(pinned)s, %(rules)s, %(basis)s, %(emitted_ms)s,
+    %(transcribed_ms)s, %(claimed_ms)s, %(judged_ms)s)
+ON CONFLICT (claim_id) DO UPDATE SET risk = EXCLUDED.risk, risk_score = EXCLUDED.risk_score,
+    product = EXCLUDED.product, product_score = EXCLUDED.product_score, pinned = EXCLUDED.pinned,
+    rules = EXCLUDED.rules, basis = EXCLUDED.basis, emitted_ms = EXCLUDED.emitted_ms,
+    transcribed_ms = EXCLUDED.transcribed_ms, claimed_ms = EXCLUDED.claimed_ms, judged_ms = EXCLUDED.judged_ms
+"""
+ALERT = """
+INSERT INTO alerts (alert_id, kind, session_id, product, risk, claim_ids, texts, rules, basis, utterance_id, start_ms,
+    end_ms, emitted_ms, created_ms)
+VALUES (%(alert_id)s, %(kind)s, %(session_id)s, %(product)s, %(risk)s, %(claim_ids)s, %(texts)s, %(rules)s, %(basis)s,
+    %(utterance_id)s, %(start_ms)s, %(end_ms)s, %(emitted_ms)s, %(created_ms)s)
+ON CONFLICT (alert_id) DO NOTHING
+"""
+
+
+def statement(topic: str, row: dict) -> tuple[str, dict]:
+    """The upsert of one message."""
+    if topic == "lc.session":
+        return SESSION, {"title": None, **row, "ended": row.get("type") == "end"}
+    if topic == "lc.keyframe":
+        return KEYFRAME, row
+    if topic == "lc.verdict":
+        return VERDICT, row
+    if topic == "lc.alert":
+        return ALERT, row
+    raise ValueError(topic)
+
+
+def run() -> None:
+    consumer = Consumer({"bootstrap.servers": os.environ.get("KAFKA", "kafka:9092"), "group.id": "lc-sink",
+                         "enable.auto.commit": False, "auto.offset.reset": "earliest"})
+    consumer.subscribe(TOPICS)
+    with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+        while True:
+            messages = [m for m in consumer.consume(BATCH, timeout=0.5) if not m.error()]
+            if not messages:
+                continue
+            with db.transaction(), db.cursor() as cursor:
+                for m in messages:
+                    cursor.execute(*statement(m.topic(), json.loads(m.value())))
+            consumer.commit(asynchronous=False)
+
+
+def main() -> None:
+    while True:  # the stack starts in any order; an outage of Kafka or the database is retried
+        try:
+            run()
+        except (psycopg.OperationalError, OSError) as e:
+            print(f"sink: {e!r}, retrying", flush=True)
+            time.sleep(3)
+
+
+if __name__ == "__main__":
+    main()
