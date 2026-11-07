@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Lớp D: sửa phiên âm</title>
+<style>
+  :root { --bg:#f7f7f5; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#dcdcd6; --accent:#1f6f5c; --done:#e6f2ee; --warn:#a33b2c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  select, button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; cursor: pointer; }
+  #progress { color: var(--mute); margin-left: auto; }
+  #rules { max-width: 960px; margin: 12px auto 0; padding: 0 16px; color: var(--mute); }
+  #rules summary { cursor: pointer; color: var(--ink); }
+  main { max-width: 960px; margin: 8px auto 48px; padding: 0 16px; }
+  .row { display: grid; grid-template-columns: 56px 1fr; gap: 8px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; margin-top: 6px; }
+  .row.done { background: var(--done); }
+  .row.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .time { color: var(--mute); font-variant-numeric: tabular-nums; }
+  .play { width: 100%; margin-top: 4px; }
+  textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 6px; resize: vertical; background: transparent; color: inherit; }
+  .bad textarea { border-color: var(--warn); }
+  kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; background: var(--panel); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lớp D</h1>
+  <select id="segment" aria-label="Đoạn"></select>
+  <label>Tốc độ <select id="speed"><option>1</option><option>0.85</option><option>0.7</option></select></label>
+  <span id="progress"></span>
+</header>
+<details id="rules" open>
+  <summary>Cách sửa</summary>
+  <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> xong câu, sang câu sau và phát luôn. <kbd>Ctrl</kbd>+<kbd>Space</kbd> nghe lại. <kbd>Ctrl</kbd>+<kbd>E</kbd> bọc phần đang bôi đen bằng thẻ thực thể. Mọi thay đổi tự lưu.</p>
+  <ul>
+    <li>Viết đúng lời nghe được, kể cả từ đệm và từ lặp ("ờ", "nha", "nha nha"). Số viết bằng chữ.</li>
+    <li>Bọc tên sản phẩm, thương hiệu, thành phần bằng <code>&lt;e&gt;…&lt;/e&gt;</code>, viết đúng chính tả thật (ví dụ <code>&lt;e&gt;niacinamide&lt;/e&gt;</code>).</li>
+    <li>Không cần sửa dấu câu, chữ hoa: khi tính WER chúng bị bỏ.</li>
+    <li>Đoạn không nghe ra thì thay bằng <code>[?]</code>; câu đó không tính vào WER. Không có lời người bán thì xóa trắng.</li>
+  </ul>
+</details>
+<main id="rows"></main>
+<audio id="player"></audio>
+<script>
+const player = document.getElementById('player');
+const rowsEl = document.getElementById('rows');
+const segSel = document.getElementById('segment');
+const speed = document.getElementById('speed');
+let segments = [], seg = null, cur = 0;
+
+const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const tagsBad = t => { let d = 0; for (const m of t.matchAll(/<\/?e>/g)) { d += m[0] === '<e>' ? 1 : -1; if (d < 0 || d > 1) return true; } return d !== 0; };
+
+function save(row) {
+  return fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: row.id, text: row.text, done: row.done }) });
+}
+function progress() {
+  const all = segments.flatMap(s => s.rows);
+  const here = seg.rows.filter(r => r.done).length;
+  document.getElementById('progress').textContent = `Đoạn này ${here}/${seg.rows.length} · tổng ${all.filter(r => r.done).length}/${all.length}`;
+  [...segSel.options].forEach((o, i) => { const s = segments[i]; o.textContent = `${s.n}. ${s.channel} (${s.split}) ${s.rows.filter(r => r.done).length}/${s.rows.length}`; });
+}
+function focusRow(i, playIt) {
+  if (i < 0 || i >= seg.rows.length) return;
+  cur = i;
+  [...rowsEl.children].forEach((el, j) => el.classList.toggle('current', j === i));
+  const el = rowsEl.children[i];
+  el.scrollIntoView({ block: 'center' });
+  el.querySelector('textarea').focus();
+  if (playIt) play(i);
+}
+function play(i) {
+  player.src = '/audio/' + seg.rows[i].id + '.flac';
+  player.playbackRate = Number(speed.value);
+  player.play();
+}
+function fit(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; }
+function render() {
+  rowsEl.innerHTML = '';
+  seg.rows.forEach((row, i) => {
+    const el = document.createElement('div');
+    el.className = 'row' + (row.done ? ' done' : '');
+    const left = document.createElement('div');
+    left.innerHTML = `<div class="time">${mmss(row.ms)}</div>`;
+    const btn = document.createElement('button');
+    btn.className = 'play'; btn.textContent = '▶'; btn.title = 'Phát'; btn.setAttribute('aria-label', 'Phát câu');
+    btn.onclick = () => focusRow(i, true);
+    left.append(btn);
+    const ta = document.createElement('textarea');
+    ta.value = row.text; ta.rows = 2;
+    ta.onfocus = () => { cur = i; [...rowsEl.children].forEach((c, j) => c.classList.toggle('current', j === i)); };
+    ta.oninput = () => { row.text = ta.value; fit(ta); el.classList.toggle('bad', tagsBad(row.text)); };
+    ta.onchange = () => save(row);
+    el.append(left, ta);
+    rowsEl.append(el);
+    fit(ta);
+  });
+  const next = seg.rows.findIndex(r => !r.done);
+  focusRow(next < 0 ? 0 : next, false);
+  progress();
+}
+document.addEventListener('keydown', e => {
+  if (!e.ctrlKey) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const row = seg.rows[cur];
+    if (tagsBad(row.text)) { rowsEl.children[cur].classList.add('bad'); return; }
+    row.done = true;
+    rowsEl.children[cur].classList.add('done');
+    save(row);
+    progress();
+    focusRow(cur + 1, true);
+  } else if (e.code === 'Space') {
+    e.preventDefault();
+    play(cur);
+  } else if (e.key.toLowerCase() === 'e') {
+    e.preventDefault();
+    const ta = rowsEl.children[cur].querySelector('textarea');
+    const a = ta.selectionStart, b = ta.selectionEnd;
+    if (a === b) return;
+    ta.value = ta.value.slice(0, a) + '<e>' + ta.value.slice(a, b) + '</e>' + ta.value.slice(b);
+    ta.dispatchEvent(new Event('input'));
+    save(seg.rows[cur]);
+  }
+});
+segSel.onchange = () => { seg = segments[segSel.selectedIndex]; render(); };
+fetch('/data').then(r => r.json()).then(d => {
+  segments = d.segments;
+  segments.forEach(s => segSel.add(new Option(s.n, s.n)));
+  const first = segments.findIndex(s => s.rows.some(r => !r.done));
+  segSel.selectedIndex = Math.max(first, 0);
+  seg = segments[segSel.selectedIndex];
+  render();
+});
+</script>
+</body>
+</html>
