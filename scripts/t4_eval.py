@@ -66,7 +66,7 @@ def report(name: str, pairs: list[tuple[str, str]]) -> None:
 def t2_on_gold() -> dict[str, str]:
     """T2's level on gold spans of the held-out channels, from the run's saved predictions."""
     out = {}
-    for line in open("data/t2/t2/val_predictions.jsonl", encoding="utf-8"):
+    for line in Path("data/t2/t2/val_predictions.jsonl").read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
         for gold, risk in zip(row["gold"], row["gold_risk_pred"], strict=True):
             out[" ".join(row["words"][gold[0]:gold[1]])] = risk
