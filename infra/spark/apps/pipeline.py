@@ -3,6 +3,7 @@ application, so that they share the worker's cores through FAIR pools.
 
     spark-submit pipeline.py q1 [q2 ...]
 
+Q0  every lc.* topic -> Delta bronze on HDFS        (q0_ingest.py; long trigger, off the alert path)
 Q1  lc.utterance -> ASR service -> lc.transcript   (Served, T1)
 Q2  lc.transcript + lc.shopping -> claims with their product -> lc.claim   (Embedded T2, T3; state per session)
 Q3  lc.claim -> lc.verdict for every claim, lc.alert when an alert rule fires  (state per session)
@@ -229,7 +230,12 @@ def q3(spark: SparkSession):
             .trigger(processingTime="2 seconds").start())
 
 
-QUERIES = {"q1": q1, "q2": q2, "q3": q3}
+def q0(spark: SparkSession):
+    import q0_ingest
+    return q0_ingest.start(spark)
+
+
+QUERIES = {"q0": q0, "q1": q1, "q2": q2, "q3": q3}
 
 
 if __name__ == "__main__":

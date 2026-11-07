@@ -1,6 +1,6 @@
-"""Q0 ingest (docs/04-he-thong.md §4): the input topics into one Delta bronze table on HDFS.
+"""Q0 ingest (docs/04-he-thong.md §4): the input and derived topics into one Delta bronze table on HDFS.
 
-One streaming query subscribes to the lc.* input topics and appends each micro-batch to
+One streaming query subscribes to the lc.* topics and appends each micro-batch to
 bronze/events, partitioned by date and topic, with a Delta idempotent write (txnAppId + txnVersion
 = batch id) so a batch replayed after a crash is not written twice. One table means one commit per
 batch: with a table per topic a batch needed six commits and took about 22 s on HDFS. Rows keep
@@ -9,6 +9,8 @@ ingest_ms - emitted_ms. Bronze is not on the alert path, so the trigger is long.
 
     spark-submit q0_ingest.py run SECONDS     # SECONDS=0: run until stopped
     spark-submit q0_ingest.py stats
+
+`pipeline.py q0` starts the same query inside the streaming application.
 """
 
 import sys
@@ -18,7 +20,8 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
-TOPICS = ["lc.session", "lc.utterance", "lc.keyframe", "lc.comment", "lc.shopping", "lc.room"]
+TOPICS = ["lc.session", "lc.utterance", "lc.keyframe", "lc.comment", "lc.shopping", "lc.room",
+          "lc.transcript", "lc.claim", "lc.verdict", "lc.alert"]
 EVENTS = "hdfs://namenode:8020/liveclaim/lake/bronze/events"
 CHECKPOINT = "hdfs://namenode:8020/liveclaim/_checkpoints/q0_ingest"
 COMMON = T.StructType([
@@ -34,17 +37,21 @@ def write_batch(df, batch_id: int) -> None:
      .partitionBy("event_date", "topic").save(EVENTS))
 
 
-def run(spark: SparkSession, seconds: int) -> None:
+def start(spark: SparkSession):
     raw = (spark.readStream.format("kafka")
            .option("kafka.bootstrap.servers", "kafka:9092").option("subscribe", ",".join(TOPICS))
-           .option("startingOffsets", "earliest").load())
+           .option("startingOffsets", "earliest").option("failOnDataLoss", "false").load())
     rows = (raw.select("topic", "partition", "offset", F.col("timestamp").alias("kafka_ts"),
                        F.col("value").cast("string").alias("payload"))
             .withColumn("c", F.from_json("payload", COMMON)).select("*", "c.*").drop("c")
             .withColumn("ingest_ms", F.unix_millis(F.current_timestamp()))
             .withColumn("event_date", F.to_date(F.timestamp_millis("emitted_ms"))))
-    query = (rows.writeStream.foreachBatch(write_batch).option("checkpointLocation", CHECKPOINT)
-             .trigger(processingTime="30 seconds").start())
+    return (rows.writeStream.foreachBatch(write_batch).option("checkpointLocation", CHECKPOINT)
+            .queryName("q0_ingest").trigger(processingTime="30 seconds").start())
+
+
+def run(spark: SparkSession, seconds: int) -> None:
+    query = start(spark)
     if seconds <= 0:
         query.awaitTermination()
         return
