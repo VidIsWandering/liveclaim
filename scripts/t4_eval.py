@@ -12,15 +12,14 @@ import argparse
 import collections
 import json
 import random
-import sys
 import time
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-from t4_retrieval import Bm25
+import numpy as np
 
 from liveclaim.dataset.claims import SPLIT, load_windows, val_channels
+from liveclaim.embed import Embedder
 from liveclaim.legal import RULE_CHUNKS, load_chunks
 from liveclaim.t4 import (
     RISKS,
@@ -81,16 +80,19 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("data/t4/eval.jsonl"))
     args = ap.parse_args()
     held, past = load_claims()
-    index = Bm25([c["text"] for c in past])
+    embedder = Embedder("models/embed/multilingual-e5-small", threads=4)
+    index = np.stack([embedder.passage(c["text"]) for c in past])
 
     def neighbours(text: str) -> list[Precedent]:
-        return [Precedent(past[i]["text"], past[i]["risk"], past[i]["rules"]) for i in index.rank(text)[:NEIGHBOURS]]
+        scores = index @ embedder.query(text)
+        return [Precedent(past[i]["text"], past[i]["risk"], past[i]["rules"], float(scores[i]))
+                for i in np.argsort(-scores)[:NEIGHBOURS]]
 
     print(len(held), "held-out claims,", len(past), "precedents")
     t2 = t2_on_gold()
     known = [c for c in held if " ".join(words_of(c["text"])) in t2]
     report("T2", [(c["risk"], t2[" ".join(words_of(c["text"]))]) for c in known])
-    report("Precedent vote (7, BM25)", [(c["risk"], vote(neighbours(c["text"]))[0]) for c in held])
+    report("Precedent vote (7, e5-small)", [(c["risk"], vote(neighbours(c["text"]))[0]) for c in held])
     if args.no_llm:
         return
     rng = random.Random(363)

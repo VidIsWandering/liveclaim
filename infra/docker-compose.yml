@@ -86,6 +86,7 @@ services:
     environment:
       SPARK_NO_DAEMONIZE: "true"
       PYTHONPATH: /opt/liveclaim/src
+      T2_MODE: ${T2_MODE:-embedded}
       SPARK_WORKER_CORES: ${SPARK_WORKER_CORES:-4}
       SPARK_WORKER_MEMORY: 4g
     ports: ["28081:8081"]
@@ -103,6 +104,22 @@ services:
       ASR_HOTWORDS_SCORE: ${ASR_HOTWORDS_SCORE:-3.0}
     ports: ["28091:8000"]
     volumes: ["../models/asr:/models:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  claims:
+    profiles: [served]
+    image: liveclaim/claims:dev
+    build:
+      context: ..
+      dockerfile: infra/services/claims.Dockerfile
+    container_name: liveclaim-claims
+    # T2 outside Spark, for the Embedded vs Served experiment (T2_MODE=served on the Spark services).
+    ports: ["28092:8000"]
+    volumes: ["../models/t2:/models/t2:ro"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -150,6 +167,23 @@ services:
       postgres: {condition: service_healthy}
     restart: unless-stopped
 
+  assessor:
+    profiles: [serve]
+    image: liveclaim/assessor:dev
+    build:
+      context: ..
+      dockerfile: infra/services/assessor.Dockerfile
+    container_name: liveclaim-assessor
+    # T4: needs the llm profile running; without it alerts get the precedents' vote.
+    environment:
+      KAFKA: kafka:9092
+      QDRANT_URL: http://qdrant:6333
+      LLM_URL: http://llm:8080
+      EMBED_MODEL: /models/embed/multilingual-e5-small
+    volumes: ["../models/embed:/models/embed:ro"]
+    depends_on: [qdrant]
+    restart: unless-stopped
+
   dashboard:
     profiles: [serve]
     image: liveclaim/app:dev
@@ -158,6 +192,25 @@ services:
               "--server.headless=true", "--browser.gatherUsageStats=false", "--client.toolbarMode=minimal"]
     environment: *app-env
     ports: ["28501:8501"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  airflow:
+    profiles: [orchestrate]
+    image: liveclaim/airflow:2.10.5
+    build: ./airflow
+    container_name: liveclaim-airflow
+    user: root  # dev only: reaches the Docker socket
+    command: standalone  # scheduler and web server in one container, for a single machine
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://liveclaim:${POSTGRES_PASSWORD:-liveclaim}@postgres:5432/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    ports: ["28089:8080"]
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       postgres: {condition: service_healthy}
 

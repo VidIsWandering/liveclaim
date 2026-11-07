@@ -74,6 +74,6 @@ class AlertRules:
     @staticmethod
     def _alert(kind: str, aid: str, v: dict, claim_ids: list, texts: list, rules: list, basis: list) -> dict:
         return {"v": 1, "alert_id": aid, "kind": kind, "session_id": v["session_id"], "product": v["product"],
-                "risk": v["risk"], "claim_ids": claim_ids, "texts": texts, "rules": rules, "basis": basis,
+                "risk": v["risk"], "aspect": v.get("aspect"), "claim_ids": claim_ids, "texts": texts, "rules": rules, "basis": basis,
                 "utterance_id": v["utterance_id"], "start_ms": v["start_ms"], "end_ms": v["end_ms"],
                 "emitted_ms": v["emitted_ms"]}

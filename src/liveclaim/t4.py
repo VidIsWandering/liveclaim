@@ -42,6 +42,7 @@ class Precedent:
     risk: str
     rules: tuple[str, ...]
     score: float = 0.0
+    source: str = "label"
 
 
 def law_block(chunks: dict[str, Chunk]) -> str:

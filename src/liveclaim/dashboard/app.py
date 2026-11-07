@@ -18,6 +18,7 @@ import pandas as pd
 import psycopg
 import requests
 import streamlit as st
+from confluent_kafka import Producer
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://liveclaim:liveclaim@localhost:25432/liveclaim")
 WEBHDFS = os.environ.get("WEBHDFS_URL", "http://namenode:9870")
@@ -29,6 +30,11 @@ RISK_LABEL = {"VI_PHAM": "Violation", "CAN_CAN_CU": "Needs evidence", "KHONG_RUI
 RISK_COLOR = {"Violation": "#d03b3b", "Needs evidence": "#fab219", "No risk": "#8b8b84"}
 RISK_SHAPE = {"Violation": "diamond", "Needs evidence": "triangle-up", "No risk": "circle"}
 KIND_BADGE = {"HIGH": ":red-badge[:material/report: HIGH]", "MEDIUM": ":orange-badge[:material/warning: MEDIUM]"}
+
+
+@st.cache_resource
+def producer() -> Producer:
+    return Producer({"bootstrap.servers": os.environ.get("KAFKA", "kafka:9092")})
 
 
 def query(sql: str, params: tuple = ()) -> pd.DataFrame:
@@ -84,21 +90,18 @@ def alert_card(a: pd.Series, channels: dict[str, str]) -> None:
                         f"at {clock(a.end_ms)}, {product_label(a.session_id, a['product'])}")
             for claim in a.texts[-5:]:
                 st.markdown(f"> {claim}")
+            assessment(a)
             if a.rules:
-                st.caption("Candidate rules: " + ", ".join(a.rules))
-                for basis in dict.fromkeys(a.basis):
-                    st.caption(f"Legal basis to check: {basis}")
-            else:
-                st.caption("No rule matched: the risk level comes from the claim model alone.")
+                st.caption("Rule cues in the text: " + ", ".join(a.rules))
             audio = hdfs_bytes(f"{RAW}/{a.session_id}/audio/{a.utterance_id}.flac")
             if audio:
                 st.audio(audio, format="audio/flac")
             if a.status == "open":
                 confirm, dismiss, _ = st.columns([1, 1, 3])
                 if confirm.button("Confirm", key=f"c{a.alert_id}", type="primary", width="stretch"):
-                    decide(a.alert_id, "confirmed")
+                    decide(a, "confirmed")
                 if dismiss.button("Dismiss", key=f"d{a.alert_id}", width="stretch"):
-                    decide(a.alert_id, "dismissed")
+                    decide(a, "dismissed")
             else:
                 st.caption(f"Reviewed: {a.status}")
         with media:
@@ -107,8 +110,31 @@ def alert_card(a: pd.Series, channels: dict[str, str]) -> None:
                 st.image(frame, width="stretch")
 
 
-def decide(alert_id: str, status: str) -> None:
-    execute("UPDATE alerts SET status = %s, reviewed_at = now() WHERE alert_id = %s", (status, alert_id))
+def assessment(a: pd.Series) -> None:
+    if pd.isna(a.assessed_source):
+        st.caption(":material/hourglass_top: Legal assessment in progress.")
+        return
+    origin = {"llm": "LLM with precedents", "precedent": "a close precedent", "vote": "precedent vote (LLM unavailable)"}
+    st.markdown(f"**Assessment:** {RISK_LABEL.get(a.assessed_risk, a.assessed_risk)}, from {origin.get(a.assessed_source, a.assessed_source)}. "
+                f"{a.reason}")
+    if a.articles:
+        with st.expander("Provisions to check, verbatim"):
+            for item in a.articles:
+                note = " *(force under verification)*" if item.get("status") == "check" else ""
+                st.markdown(f"**{item['citation']}**{note}\n\n{item['text']}")
+    if a.precedents:
+        with st.expander("Similar reviewed claims"):
+            for p in a.precedents:
+                st.markdown(f"{RISK_LABEL.get(p['risk'], p['risk'])} · similarity {p['score']:.2f} · {p['source']}: {p['text']}")
+
+
+def decide(a: pd.Series, status: str) -> None:
+    """The decision closes the alert and becomes a precedent: a dismissed claim counts as no risk."""
+    execute("UPDATE alerts SET status = %s, reviewed_at = now() WHERE alert_id = %s", (status, a.alert_id))
+    risk = (a.assessed_risk if not pd.isna(a.assessed_risk) else a.risk) if status == "confirmed" else "KHONG_RUI_RO"
+    decision = {"alert_id": a.alert_id, "texts": list(a.texts), "risk": risk, "rules": list(a.rules), "status": status}
+    producer().produce("lc.review", key=a.session_id, value=json.dumps(decision, ensure_ascii=False).encode())
+    producer().flush(5)
     st.rerun()
 
 
@@ -119,7 +145,9 @@ def page_alerts() -> None:
     left, right = st.columns(2)
     status = left.segmented_control("Status", ["open", "confirmed", "dismissed"], default="open")
     kinds = right.multiselect("Kind", ["HIGH", "MEDIUM"], default=["HIGH", "MEDIUM"])
-    alerts = query("SELECT * FROM alerts WHERE status = %s AND kind = ANY(%s) ORDER BY created_ms DESC LIMIT %s",
+    alerts = query("""SELECT a.*, s.risk AS assessed_risk, s.reason, s.source AS assessed_source, s.articles, s.precedents
+                      FROM alerts a LEFT JOIN assessments s USING (alert_id)
+                      WHERE a.status = %s AND a.kind = ANY(%s) ORDER BY a.created_ms DESC LIMIT %s""",
                    (status or "open", kinds, ALERTS_PER_PAGE))
     if alerts.empty:
         st.write("Nothing here.")
@@ -196,12 +224,16 @@ def page_system() -> None:
                  percentile_cont(0.5) WITHIN GROUP (ORDER BY (created_ms - emitted_ms) / 1000.0),
                  percentile_cont(0.95) WITHIN GROUP (ORDER BY (created_ms - emitted_ms) / 1000.0),
                  MAX((created_ms - emitted_ms) / 1000.0) FROM alerts""")
+    parts.append("""SELECT 'Assessment (emitted to legal basis)', COUNT(*),
+                 percentile_cont(0.5) WITHIN GROUP (ORDER BY (assessed_ms - emitted_ms) / 1000.0),
+                 percentile_cont(0.95) WITHIN GROUP (ORDER BY (assessed_ms - emitted_ms) / 1000.0),
+                 MAX((assessed_ms - emitted_ms) / 1000.0) FROM assessments""")
     latency = query(" UNION ALL ".join(parts))
     tiles = st.columns(3)
     claim = latency[latency.stage.str.startswith("Claim")].iloc[0]
-    alert = latency[latency.stage.str.startswith("Alert")].iloc[0]
+    alert = latency[latency.stage.str.startswith("Assessment")].iloc[0]
     tiles[0].metric("Claim p95", f"{claim.p95:.1f} s" if claim.n else "–")
-    tiles[1].metric("Alert p95", f"{alert.p95:.1f} s" if alert.n else "–")
+    tiles[1].metric("Alert with legal basis p95", f"{alert.p95:.1f} s" if alert.n else "–")
     tiles[2].metric("Claims processed", int(claim.n))
     st.dataframe(latency.round(2), hide_index=True, width="stretch")
     trend = query("""SELECT to_timestamp((judged_ms / 10000) * 10) AS at,

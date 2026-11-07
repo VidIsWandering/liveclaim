@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("psycopg")
 
-from liveclaim.services.sink import ALERT, SESSION, VERDICT, statement
+from liveclaim.services.sink import ALERT, ASSESSMENT, SESSION, VERDICT, statement
 
 
 def test_end_message_marks_the_session_ended():
@@ -17,6 +17,11 @@ def test_start_message_does_not_end_it():
 def test_topics_map_to_their_upsert():
     assert statement("lc.verdict", {"claim_id": "c"})[0] is VERDICT
     assert statement("lc.alert", {"alert_id": "a"})[0] is ALERT
+
+
+def test_an_assessment_stores_its_lists_as_json():
+    sql, row = statement("lc.assessment", {"alert_id": "a", "articles": [{"id": "x"}], "precedents": []})
+    assert sql is ASSESSMENT and row["articles"].obj == [{"id": "x"}]
 
 
 def test_an_existing_alert_keeps_the_moderators_decision():

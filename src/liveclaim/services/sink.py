@@ -16,8 +16,9 @@ import time
 
 import psycopg
 from confluent_kafka import Consumer
+from psycopg.types.json import Jsonb
 
-TOPICS = ["lc.session", "lc.keyframe", "lc.verdict", "lc.alert"]
+TOPICS = ["lc.session", "lc.keyframe", "lc.verdict", "lc.alert", "lc.assessment"]
 BATCH = 200
 
 SESSION = """
@@ -48,6 +49,12 @@ VALUES (%(alert_id)s, %(kind)s, %(session_id)s, %(product)s, %(risk)s, %(claim_i
     %(utterance_id)s, %(start_ms)s, %(end_ms)s, %(emitted_ms)s, %(created_ms)s)
 ON CONFLICT (alert_id) DO NOTHING
 """
+ASSESSMENT = """
+INSERT INTO assessments (alert_id, risk, reason, source, articles, precedents, emitted_ms, assessed_ms)
+VALUES (%(alert_id)s, %(risk)s, %(reason)s, %(source)s, %(articles)s, %(precedents)s, %(emitted_ms)s, %(assessed_ms)s)
+ON CONFLICT (alert_id) DO UPDATE SET risk = EXCLUDED.risk, reason = EXCLUDED.reason, source = EXCLUDED.source,
+    articles = EXCLUDED.articles, precedents = EXCLUDED.precedents, assessed_ms = EXCLUDED.assessed_ms
+"""
 
 
 def statement(topic: str, row: dict) -> tuple[str, dict]:
@@ -60,6 +67,8 @@ def statement(topic: str, row: dict) -> tuple[str, dict]:
         return VERDICT, row
     if topic == "lc.alert":
         return ALERT, row
+    if topic == "lc.assessment":
+        return ASSESSMENT, {**row, "articles": Jsonb(row["articles"]), "precedents": Jsonb(row["precedents"])}
     raise ValueError(topic)
 
 

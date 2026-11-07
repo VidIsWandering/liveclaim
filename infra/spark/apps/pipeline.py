@@ -18,6 +18,7 @@ clock, so latency comes from data alone (principle 6).
 import hashlib
 import json
 import math
+import os
 import sys
 import time
 from collections.abc import Iterator
@@ -35,6 +36,7 @@ ASR_URL = "http://asr:8000/transcribe"
 ASR_BATCH = 16
 ASR_RETRIES = 6  # about a minute of backoff, enough for a service restart
 T2_MODEL = "/opt/liveclaim/models/t2"
+T2_URL = "http://claims:8000/extract"
 WEBHDFS = "http://namenode:9870/webhdfs/v1/liveclaim/raw"
 SESSION_IDLE_MS = 30 * 60 * 1000  # a session silent this long is over and its state is dropped
 
@@ -85,6 +87,22 @@ SESSION_STATE = T.StructType([T.StructField("json", T.StringType())])
 def extractor():
     from liveclaim.t2 import shared_extractor
     return shared_extractor(T2_MODEL)
+
+
+def extract_claims(model, items: list[tuple[str, list[str]]]) -> list[list]:
+    """Claims of each utterance, in the Spark worker or from the T2 service (Embedded vs Served, T2_MODE).
+
+    One utterance per model call: int8 activations are scaled per batch, so a batch's other utterances would shift
+    the spans, and a replayed utterance would get new claim ids (principle 4).
+    """
+    if os.environ.get("T2_MODE", "embedded") != "served":
+        return [model.extract([item])[0] for item in items]
+    from liveclaim.t2 import Claim
+
+    body = {"items": [{"text": text, "context": context} for text, context in items]}
+    res = requests.post(T2_URL, json=body, timeout=120)
+    res.raise_for_status()
+    return [[Claim(**c) for c in row] for row in res.json()["items"]]
 
 
 def load_catalog(session_id: str) -> tuple[list, list, dict]:
@@ -147,9 +165,7 @@ def session_claims(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState
         recent = [*recent, text][-model.context:] if model.context else []
     now = int(time.time() * 1000)
     out = []
-    # One utterance per call: int8 activations are scaled per batch, so a batch's other utterances would shift
-    # the spans, and a replayed utterance would get new claim ids (principle 4).
-    extracted = [model.extract([item])[0] for item in items]
+    extracted = extract_claims(model, items)
     for claims, row in zip(extracted, utts.itertuples(index=False), strict=True):
         pinned = pins.at(int(row.end_ms))
         product, score = tracker.step(row.text, pinned) if tracker else (None, None)

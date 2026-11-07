@@ -1,4 +1,6 @@
 -- Serving tables of the dashboard (docs/04-he-thong.md §5). Delta Lake keeps the full history.
+CREATE DATABASE airflow;
+
 CREATE TABLE sessions (
     session_id   text PRIMARY KEY,
     channel_code text,
@@ -51,6 +53,18 @@ CREATE TABLE alerts (
     note         text
 );
 CREATE INDEX alerts_open ON alerts (status, created_ms DESC);
+
+-- Its own table: an assessment can arrive before the sink has written its alert.
+CREATE TABLE assessments (
+    alert_id    text PRIMARY KEY,
+    risk        text,
+    reason      text,
+    source      text,  -- precedent, llm, vote
+    articles    jsonb NOT NULL DEFAULT '[]',
+    precedents  jsonb NOT NULL DEFAULT '[]',
+    emitted_ms  bigint,
+    assessed_ms bigint
+);
 
 CREATE TABLE keyframes (
     session_id text NOT NULL,

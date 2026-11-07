@@ -30,7 +30,8 @@ HDFS_RAW = "hdfs://namenode:8020/liveclaim/raw"
 ROOM = "WebcastRoomUserSeqMessage"
 ROOM_EVERY_MS = 10_000
 TOPICS = ("lc.session", "lc.utterance", "lc.keyframe", "lc.comment", "lc.shopping", "lc.room")
-DERIVED_TOPICS = ("lc.transcript", "lc.claim", "lc.verdict", "lc.alert")  # written by the Spark queries
+# Written by the Spark queries, the assessor and the dashboard.
+DERIVED_TOPICS = ("lc.transcript", "lc.claim", "lc.verdict", "lc.alert", "lc.assessment", "lc.review")
 
 
 @dataclass(frozen=True)
