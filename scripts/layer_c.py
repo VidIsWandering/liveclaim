@@ -1,0 +1,350 @@
+"""Layer C (docs/02-du-lieu.md §5.6): viewer comments, labeled with an intent and the product they mention.
+
+    uv run python scripts/layer_c.py sample [--extra train=1600 dev=270 test=410]
+    uv run python scripts/layer_c.py brief train 1    # data/labeling/layer_c/train_01.txt: one proposal run
+    uv run python scripts/layer_c.py check train 1    # validate proposals_train_01.jsonl
+    uv run python scripts/layer_c.py serve            # labeling and review page on http://localhost:28098
+    uv run python scripts/layer_c.py status
+
+`sample` takes up to 50 comments from each labeled window (evenly over its time), and with `--extra` more comments
+from the rest of the same split's sessions, evenly over time and spread over channels, so that a few busy channels do
+not make up the set. Comment ids are `<session_id>:<line of events.jsonl.gz>`, the ids the replay gives `lc.comment`,
+so the streaming T5 can be scored on them. Train and dev get a proposal from Claude Haiku that the owner reviews; test
+is labeled by hand from scratch, without a proposal (docs/02-du-lieu.md §5.8). Every save on the page is appended to
+`labels.jsonl`; the last line of a comment wins.
+"""
+
+import argparse
+import bisect
+import gzip
+import json
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ARCHIVE = Path("/mnt/d/liveclaim/sessions")
+REGISTRY = Path("dataset/windows.json")
+SPLIT = Path("dataset/split.json")
+CATALOGS = Path("data/derived/catalog")
+TRANSCRIPTS = Path("data/transcripts/phowhisper")
+LABELED = Path("data/labeling/main")
+WORK = Path("data/labeling/layer_c")
+ITEMS = WORK / "items.jsonl"
+LABELS = WORK / "labels.jsonl"
+PAGE = Path(__file__).with_name("layer_c.html")
+CHAT = "WebcastChatMessage"
+INTENTS = ("HOI_THONG_TIN", "Y_DINH_MUA", "NGHI_NGO_PHAN_ANH", "KHAC")
+PER_WINDOW = 50
+BRIEF_SIZE = 150
+PORT = 28098
+
+
+def mmss(ms: int) -> str:
+    return f"{ms // 60000:02d}:{ms // 1000 % 60:02d}"
+
+
+def comments(session_id: str) -> list[dict]:
+    """Every non-empty comment of a session: id, session time, text."""
+    started = json.loads((ARCHIVE / session_id / "manifest.json").read_text(encoding="utf-8"))["started_ms"]
+    out = []
+    with gzip.open(ARCHIVE / session_id / "events.jsonl.gz", "rt", encoding="utf-8") as f:
+        for i, line in enumerate(f):
+            if CHAT not in line:
+                continue
+            rec = json.loads(line)
+            text = ((rec.get("data") or {}).get("content") or "").strip()
+            if rec["method"] == CHAT and text:
+                out.append({"id": f"{session_id}:{i}", "t_ms": rec["recv_ms"] - started, "text": text})
+    return out
+
+
+def evenly(items: list, k: int) -> list:
+    """k items spread evenly over a time-ordered list (all of them when there are no more than k)."""
+    if len(items) <= k:
+        return list(items)
+    return [items[int((j + 0.5) * len(items) / k)] for j in range(k)]
+
+
+def sample(extra: dict[str, int]) -> None:
+    registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    split = json.loads(SPLIT.read_text(encoding="utf-8"))
+    channels = {c["code"]: c for c in split["channels"]}
+    window_ms = registry["window_ms"]
+    rows, taken = [], set()
+    for w in registry["windows"]:
+        inside = [c for c in comments(w["session_id"])
+                  if w["session_start_ms"] <= c["t_ms"] < w["session_start_ms"] + window_ms]
+        for c in evenly(inside, PER_WINDOW):
+            rows.append({**c, "split": w["split"], "channel": w["channel"], "group": w["group"],
+                         "session_id": w["session_id"], "window_id": w["window_id"]})
+            taken.add(c["id"])
+    for fold, target in extra.items():
+        pools = {}
+        for code, ch in sorted(channels.items()):
+            if ch.get("split") == fold:
+                pools[code] = [c | {"session_id": sid} for sid in ch["sessions"] if (ARCHIVE / sid).exists()
+                               for c in comments(sid) if c["id"] not in taken]
+        quota = {code: 0 for code in pools}
+        left = target
+        while left > 0:  # water-filling: equal shares, the share of a channel short of comments goes to the rest
+            open_ = [code for code in pools if quota[code] < len(pools[code])]
+            if not open_:
+                break
+            share = max(1, left // len(open_))
+            for code in open_:
+                add = min(share, len(pools[code]) - quota[code], left)
+                quota[code] += add
+                left -= add
+                if left == 0:
+                    break
+        for code, pool in pools.items():
+            for c in evenly(pool, quota[code]):
+                rows.append({**c, "split": fold, "channel": code, "group": channels[code]["group"], "window_id": None})
+    rows.sort(key=lambda r: (r["split"], r["session_id"], r["t_ms"]))
+    WORK.mkdir(parents=True, exist_ok=True)
+    with ITEMS.open("w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    for fold in ("train", "dev", "test"):
+        part = [r for r in rows if r["split"] == fold]
+        inside = sum(r["window_id"] is not None for r in part)
+        print(f"{fold:5} {len(part):5} comments ({inside} in labeled windows) from "
+              f"{len({r['channel'] for r in part})} channels")
+
+
+def load_items() -> list[dict]:
+    return [json.loads(line) for line in ITEMS.open(encoding="utf-8")]
+
+
+def runs(fold: str) -> list[list[dict]]:
+    """The items of a split cut into proposal runs of about BRIEF_SIZE, never splitting a session."""
+    items = [r for r in load_items() if r["split"] == fold]
+    out: list[list[dict]] = [[]]
+    for sid in dict.fromkeys(r["session_id"] for r in items):
+        group = [r for r in items if r["session_id"] == sid]
+        if out[-1] and len(out[-1]) + len(group) > BRIEF_SIZE:
+            out.append([])
+        out[-1] += group
+    return [r for r in out if r]
+
+
+def catalog(session_id: str) -> dict:
+    return json.loads((CATALOGS / f"{session_id}.json").read_text(encoding="utf-8"))
+
+
+def pinned_at(cat: dict, ms: int) -> str | None:
+    for p in cat["products"]:
+        if any(s <= ms < e for s, e in p["pinned"]):
+            return p["code"]
+    return None
+
+
+def speech(session_id: str) -> tuple[list[int], list[str]]:
+    """Session end time and text of every transcribed utterance, in time order."""
+    ends = {}
+    for line in (ARCHIVE / session_id / "utterances.jsonl").open(encoding="utf-8"):
+        u = json.loads(line)
+        ends[u["utterance_id"]] = u["session_ms"] + u["duration_ms"]
+    pairs = sorted((ends[t["utterance_id"]], t["text"].strip())
+                   for t in map(json.loads, (TRANSCRIPTS / f"{session_id}.jsonl").open(encoding="utf-8"))
+                   if t["utterance_id"] in ends and t["text"].strip())
+    return [p[0] for p in pairs], [p[1] for p in pairs]
+
+
+def seconds(clock: str) -> int:
+    m, s = clock.split(":")
+    return int(m) * 60 + int(s)
+
+
+def segments() -> dict[str, list]:
+    """Window id -> layer B segments [start ms, end ms, code] in session time, from the reviewed or audited labels."""
+    out = {}
+    for batch in sorted(LABELED.glob("[bd]*")):
+        labels = batch / "audited_labels.json"
+        if not labels.exists():
+            continue
+        windows = json.loads((batch / "windows.json").read_text(encoding="utf-8"))
+        audited = json.loads(labels.read_text(encoding="utf-8"))["windows"]
+        for w in windows:
+            out[w["window_id"]] = [[w["window_start_ms"] + seconds(a) * 1000, w["window_start_ms"] + seconds(b) * 1000,
+                                    code] for a, b, code, *_ in audited[str(w["window"])]["segments"]]
+    return out
+
+
+def brief(fold: str, n: int) -> Path:
+    """The text a proposal run reads: per session the catalog, then each comment with what the seller just said."""
+    items = runs(fold)[n - 1]
+    segs = segments()
+    lines = []
+    for sid in dict.fromkeys(r["session_id"] for r in items):
+        cat = catalog(sid)
+        ends, texts = speech(sid)
+        names = "\n".join(f"{p['code']}: {(p['name'] or '?')[:80]}" for p in cat["products"])
+        lines += [f"## Phiên {sid} | nhóm {cat['group']}", "Danh mục:", names, ""]
+        for r in (r for r in items if r["session_id"] == sid):
+            k = bisect.bisect_right(ends, r["t_ms"])
+            said = " / ".join(texts[max(0, k - 2):k])[-400:]
+            seg = next((c for a, b, c in segs.get(r["window_id"], []) if a <= r["t_ms"] < b), None)
+            ctx = f"ghim {pinned_at(cat, r['t_ms']) or '-'}" + (f" | đoạn {seg}" if seg else "")
+            lines.append(f"[{r['id']}] {mmss(r['t_ms'])} | {ctx}\n  người bán vừa nói: \"{said}\"\n"
+                         f"  BÌNH LUẬN: \"{r['text']}\"")
+        lines.append("")
+    out = WORK / f"{fold}_{n:02d}.txt"
+    out.write_text("\n".join(lines), encoding="utf-8")
+    print(f"{out}: {len(items)} comments from {len({r['session_id'] for r in items})} sessions "
+          f"(run {n} of {len(runs(fold))})")
+    return out
+
+
+def check(fold: str, n: int) -> bool:
+    items = {r["id"]: r for r in runs(fold)[n - 1]}
+    codes = {sid: {p["code"] for p in catalog(sid)["products"]} for sid in {r["session_id"] for r in items.values()}}
+    path = WORK / f"proposals_{fold}_{n:02d}.jsonl"
+    seen, problems = set(), []
+    for i, line in enumerate(path.open(encoding="utf-8") if path.exists() else [], start=1):
+        try:
+            p = json.loads(line)
+        except json.JSONDecodeError:
+            problems.append(f"line {i}: not JSON")
+            continue
+        r = items.get(p.get("id"))
+        if r is None:
+            problems.append(f"line {i}: unknown id {p.get('id')}")
+        elif p["id"] in seen:
+            problems.append(f"line {i}: {p['id']} twice")
+        elif p.get("intent") not in INTENTS:
+            problems.append(f"line {i}: intent {p.get('intent')}")
+        elif p.get("product") != "NONE" and p.get("product") not in codes[r["session_id"]]:
+            problems.append(f"line {i}: product {p.get('product')} not in the catalog of {r['session_id']}")
+        seen.add(p.get("id"))
+    missing = [k for k in items if k not in seen]
+    if missing:
+        problems.append(f"{len(missing)} comments without a proposal, first {missing[0]}")
+    print("\n".join(problems) if problems else f"OK: {len(items)} comments")
+    return not problems
+
+
+def proposals() -> dict[str, dict]:
+    out = {}
+    for path in sorted(WORK.glob("proposals_*.jsonl")):
+        for line in path.open(encoding="utf-8"):
+            p = json.loads(line)
+            out[p["id"]] = p
+    return out
+
+
+def saved() -> dict[str, dict]:
+    out = {}
+    for line in LABELS.open(encoding="utf-8") if LABELS.exists() else []:
+        row = json.loads(line)
+        out[row["id"]] = row
+    return out
+
+
+def page_data() -> dict:
+    items, props, done, segs = load_items(), proposals(), saved(), segments()
+    sessions = {}
+    for r in items:
+        if r["session_id"] not in sessions:
+            cat = catalog(r["session_id"])
+            ends, texts = speech(r["session_id"])
+            sessions[r["session_id"]] = {"split": r["split"], "group": r["group"], "cat": cat, "ends": ends,
+                                         "texts": texts,
+                                         "products": [[p["code"], (p["name"] or "?")[:90]] for p in cat["products"]]}
+    rows = []
+    for r in items:
+        s = sessions[r["session_id"]]
+        k = bisect.bisect_right(s["ends"], r["t_ms"])
+        p = props.get(r["id"]) if r["split"] != "test" else None
+        rows.append({"id": r["id"], "split": r["split"], "session": r["session_id"], "time": mmss(r["t_ms"]),
+                     "text": r["text"], "said": s["texts"][max(0, k - 2):k],
+                     "pin": pinned_at(s["cat"], r["t_ms"]),
+                     "segment": next((c for a, b, c in segs.get(r["window_id"], []) if a <= r["t_ms"] < b), None),
+                     "proposal": p and {k2: p.get(k2) for k2 in ("intent", "product", "unsure", "why")},
+                     "saved": done.get(r["id"])})
+    return {"intents": INTENTS, "rows": rows,
+            "sessions": {k: {"split": v["split"], "group": v["group"], "products": v["products"]}
+                         for k, v in sessions.items()}}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, body: bytes, kind: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        if self.path == "/":
+            self.reply(PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/data":
+            self.reply(json.dumps(page_data(), ensure_ascii=False).encode(), "application/json")
+        else:
+            self.send_error(404)
+
+    def do_POST(self) -> None:
+        row = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if row.get("intent") not in INTENTS:
+            self.send_error(400)
+            return
+        line = {"id": row["id"], "intent": row["intent"], "product": row.get("product") or "NONE",
+                "note": row.get("note") or "", "saved_at": int(time.time())}
+        with LABELS.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        self.reply(b"{}", "application/json")
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+def serve() -> None:
+    print(f"http://localhost:{PORT}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+
+
+def status() -> None:
+    items, props, done = load_items(), proposals(), saved()
+    for fold in ("train", "dev", "test"):
+        part = [r for r in items if r["split"] == fold]
+        if not part:
+            continue
+        rev = [done[r["id"]] for r in part if r["id"] in done]
+        line = f"{fold:5} {len(part):5} comments, {sum(r['id'] in props for r in part):5} proposed, {len(rev):5} saved"
+        agreed = [r for r in part if r["id"] in done and r["id"] in props]
+        if agreed:
+            same = sum(done[r["id"]]["intent"] == props[r["id"]]["intent"] for r in agreed)
+            prod = sum(done[r["id"]]["product"] == props[r["id"]]["product"] for r in agreed)
+            line += f"; owner kept the intent of {same}/{len(agreed)}, the product of {prod}/{len(agreed)}"
+        print(line)
+        counts = {i: sum(r["intent"] == i for r in rev) for i in INTENTS}
+        if rev:
+            print("      " + ", ".join(f"{k} {v}" for k, v in counts.items()))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("sample")
+    p.add_argument("--extra", nargs="*", default=[], help="split=count from outside the labeled windows")
+    for name in ("brief", "check"):
+        p = sub.add_parser(name)
+        p.add_argument("fold", choices=("train", "dev"))
+        p.add_argument("n", type=int)
+    sub.add_parser("serve")
+    sub.add_parser("status")
+    args = ap.parse_args()
+    if args.cmd == "sample":
+        sample({k: int(v) for k, v in (e.split("=") for e in args.extra)})
+    elif args.cmd == "brief":
+        brief(args.fold, args.n)
+    elif args.cmd == "check":
+        raise SystemExit(0 if check(args.fold, args.n) else 1)
+    elif args.cmd == "serve":
+        serve()
+    else:
+        status()
+
+
+if __name__ == "__main__":
+    main()

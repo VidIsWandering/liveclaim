@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Lớp C: bình luận</title>
+<style>
+  :root { --bg:#f7f7f5; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#dcdcd6; --accent:#1f6f5c; --done:#e6f2ee; --warn:#a33b2c; --pick:#cfe6df; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  select, button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; cursor: pointer; color: inherit; }
+  #progress { color: var(--mute); margin-left: auto; }
+  #saveError { display: none; background: var(--warn); color: #fff; padding: 6px 16px; }
+  #rules { max-width: 1240px; margin: 12px auto 0; padding: 0 16px; color: var(--mute); }
+  #rules summary { cursor: pointer; color: var(--ink); }
+  #layout { max-width: 1240px; margin: 8px auto 48px; padding: 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  #side { position: sticky; top: 64px; max-height: calc(100vh - 76px); overflow: auto; }
+  #side h2 { font-size: 14px; margin: 6px 0; }
+  #catalog { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--mute); }
+  #catalog li { padding: 2px 0; }
+  #catalog b { color: var(--ink); }
+  @media (max-width: 860px) { #layout { grid-template-columns: 1fr; } #side { position: static; max-height: none; } }
+  .row { display: grid; grid-template-columns: 52px 1fr; gap: 4px 10px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; margin-top: 6px; }
+  .row.done { background: var(--done); }
+  .row.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .time { color: var(--mute); font-variant-numeric: tabular-nums; }
+  .text { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+  .ctx, .prop { grid-column: 2; font-size: 13px; color: var(--mute); }
+  .prop.unsure { color: var(--warn); }
+  .controls { grid-column: 2; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .controls button.on { background: var(--pick); border-color: var(--accent); font-weight: 600; }
+  .controls input { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; flex: 1; min-width: 120px; background: transparent; color: inherit; }
+  kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; background: var(--panel); font-size: 13px; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1b1c1a; --panel:#242522; --ink:#e8e8e3; --mute:#a3a39b; --line:#3a3b37; --accent:#5fb39b; --done:#22352f; --warn:#e07a68; --pick:#2f4a42; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lớp C</h1>
+  <select id="split" aria-label="Tập"></select>
+  <select id="session" aria-label="Phiên"></select>
+  <label><input type="checkbox" id="todo"> chỉ bình luận chưa lưu</label>
+  <span id="progress"></span>
+</header>
+<div id="saveError">Không lưu được. Kiểm tra server (<code>scripts/layer_c.py serve</code>) rồi lưu lại.</div>
+<details id="rules">
+  <summary>Cách gán (guideline mục 3) và phím tắt</summary>
+  <p><b>Ý định</b>: <kbd>1</kbd> HOI_THONG_TIN: hỏi giá, công dụng, cách dùng, loại da, ship, hạn dùng ·
+  <kbd>2</kbd> Y_DINH_MUA: muốn mua, chốt đơn, hỏi còn hàng để mua ·
+  <kbd>3</kbd> NGHI_NGO_PHAN_ANH: nghi hàng giả, phản ánh kích ứng, không hiệu quả, không giống quảng cáo, giao sai ·
+  <kbd>4</kbd> KHAC: chào hỏi, emoji, khen chung, chuyện ngoài lề.
+  Nhiều ý thì ưu tiên 3 &gt; 2 &gt; 1 &gt; 4.</p>
+  <p><b>Sản phẩm</b>: mã được nhắc, kể cả nhắc ngầm ("em số ba", "cái chai xanh", hỏi ngay khi sản phẩm đang được giới thiệu), không thì NONE.
+  <kbd>n</kbd> NONE · <kbd>g</kbd> sản phẩm đang ghim · <kbd>d</kbd> sản phẩm của đoạn (lớp B) · <kbd>p</kbd> chọn mã khác.</p>
+  <p><kbd>Enter</kbd> lưu và sang bình luận kế · <kbd>j</kbd>/<kbd>k</kbd> hoặc <kbd>↓</kbd>/<kbd>↑</kbd> di chuyển · <kbd>c</kbd> ghi chú.
+  Tập train và dev có đề xuất của Claude Haiku, chọn sẵn; tập test gán từ đầu, không có đề xuất.</p>
+</details>
+<div id="layout">
+  <main id="rows"></main>
+  <aside id="side"><h2>Danh mục phiên</h2><ul id="catalog"></ul></aside>
+</div>
+<script>
+const NAMES = {HOI_THONG_TIN: "1 Hỏi thông tin", Y_DINH_MUA: "2 Muốn mua", NGHI_NGO_PHAN_ANH: "3 Nghi ngờ, phản ánh", KHAC: "4 Khác"};
+let data, rows = [], current = 0;
+const $ = id => document.getElementById(id);
+
+function state(r) {  // what the row shows: the saved label, else the proposal, else nothing
+  if (!r.edit) {
+    const s = r.saved || r.proposal || {};
+    r.edit = {intent: s.intent || null, product: s.product || "NONE", note: (r.saved && r.saved.note) || ""};
+  }
+  return r.edit;
+}
+
+function sessionsOf(split) {
+  return Object.keys(data.sessions).filter(s => data.sessions[s].split === split);
+}
+
+function fillSessions() {
+  const split = $("split").value, keep = $("session").value;
+  $("session").innerHTML = "";
+  for (const s of sessionsOf(split)) {
+    const all = data.rows.filter(r => r.session === s), done = all.filter(r => r.saved).length;
+    const o = new Option(`${s} · ${data.sessions[s].group} · ${done}/${all.length}`, s);
+    $("session").add(o);
+  }
+  if (sessionsOf(split).includes(keep)) $("session").value = keep;
+}
+
+function render() {
+  const s = $("session").value;
+  rows = data.rows.filter(r => r.session === s && (!$("todo").checked || !r.saved));
+  const products = data.sessions[s].products;
+  $("catalog").innerHTML = products.map(([c, n]) => `<li><b>${c}</b> ${esc(n)}</li>`).join("");
+  $("rows").innerHTML = "";
+  rows.forEach((r, i) => {
+    const e = state(r), div = document.createElement("div");
+    div.className = "row" + (r.saved ? " done" : "");
+    div.onclick = () => focusRow(i);
+    const said = r.said.length ? `người bán: "${esc(r.said.join(" / "))}"` : "chưa có lời người bán";
+    const prop = r.proposal ? `<div class="prop${r.proposal.unsure ? " unsure" : ""}">Haiku: ${r.proposal.intent} · ${r.proposal.product}${r.proposal.unsure ? " · chưa chắc" : ""}${r.proposal.why ? " · " + esc(r.proposal.why) : ""}</div>` : "";
+    div.innerHTML = `<div class="time">${r.time}</div><div class="text">${esc(r.text)}</div>
+      <div class="ctx">ghim ${r.pin || "-"}${r.segment ? " · đoạn " + r.segment : ""} · ${said}</div>${prop}
+      <div class="controls">${data.intents.map(k => `<button type="button" data-k="${k}" class="${e.intent === k ? "on" : ""}">${NAMES[k]}</button>`).join("")}
+      <select aria-label="Sản phẩm"><option>NONE</option>${products.map(([c]) => `<option${c === e.product ? " selected" : ""}>${c}</option>`).join("")}</select>
+      <input placeholder="ghi chú" value="${esc(e.note)}"></div>`;
+    div.querySelectorAll("button[data-k]").forEach(b => b.onclick = ev => { ev.stopPropagation(); setIntent(i, b.dataset.k); });
+    const sel = div.querySelector("select");
+    sel.value = e.product;
+    sel.onchange = () => { e.product = sel.value; };
+    const note = div.querySelector("input");
+    note.oninput = () => { e.note = note.value; };
+    note.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); save(i); } ev.stopPropagation(); };
+    $("rows").appendChild(div);
+  });
+  progress();
+  focusRow(Math.max(0, rows.findIndex(r => !r.saved)));
+}
+
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
+
+function progress() {
+  const split = $("split").value, all = data.rows.filter(r => r.split === split);
+  $("progress").textContent = `${split}: đã lưu ${all.filter(r => r.saved).length}/${all.length}`;
+}
+
+function focusRow(i) {
+  const divs = $("rows").children;
+  if (!divs.length) return;
+  current = Math.min(Math.max(i, 0), divs.length - 1);
+  [...divs].forEach((d, j) => d.classList.toggle("current", j === current));
+  divs[current].scrollIntoView({block: "nearest"});
+}
+
+function setIntent(i, k) {
+  state(rows[i]).intent = k;
+  $("rows").children[i].querySelectorAll("button[data-k]").forEach(b => b.classList.toggle("on", b.dataset.k === k));
+}
+
+function setProduct(i, code) {
+  if (!code) return;
+  const sel = $("rows").children[i].querySelector("select");
+  if (![...sel.options].some(o => o.value === code)) return;
+  sel.value = code;
+  state(rows[i]).product = code;
+}
+
+async function save(i) {
+  const r = rows[i], e = state(r);
+  if (!e.intent) return;
+  const body = {id: r.id, intent: e.intent, product: e.product, note: e.note};
+  try {
+    const res = await fetch("/", {method: "POST", body: JSON.stringify(body)});
+    if (!res.ok) throw new Error(res.status);
+    $("saveError").style.display = "none";
+  } catch (err) {
+    $("saveError").style.display = "block";
+    return;
+  }
+  r.saved = {...body};
+  $("rows").children[i].classList.add("done");
+  progress();
+  fillSessions();
+  focusRow(i + 1);
+}
+
+document.addEventListener("keydown", ev => {
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+    if (ev.key === "Escape") document.activeElement.blur();
+    return;
+  }
+  if (!rows.length || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const div = $("rows").children[current], r = rows[current];
+  const k = {"1": "HOI_THONG_TIN", "2": "Y_DINH_MUA", "3": "NGHI_NGO_PHAN_ANH", "4": "KHAC"}[ev.key];
+  if (k) setIntent(current, k);
+  else if (ev.key === "n") setProduct(current, "NONE");
+  else if (ev.key === "g") setProduct(current, r.pin);
+  else if (ev.key === "d") setProduct(current, r.segment);
+  else if (ev.key === "p") div.querySelector("select").focus();
+  else if (ev.key === "c") { ev.preventDefault(); div.querySelector("input").focus(); }
+  else if (ev.key === "Enter") save(current);
+  else if (ev.key === "j" || ev.key === "ArrowDown") focusRow(current + 1);
+  else if (ev.key === "k" || ev.key === "ArrowUp") focusRow(current - 1);
+  else return;
+  ev.preventDefault();
+});
+
+(async () => {
+  data = await (await fetch("/data")).json();
+  for (const s of ["train", "dev", "test"]) if (data.rows.some(r => r.split === s)) $("split").add(new Option(s, s));
+  $("split").onchange = () => { fillSessions(); render(); };
+  $("session").onchange = render;
+  $("todo").onchange = render;
+  fillSessions();
+  render();
+})();
+</script>
+</body>
+</html>
