@@ -62,8 +62,10 @@ def load() -> list[dict]:
         pins = [at(window["pins"], u["end"]) for u in utts]
         gold = [at(labels["segments"], (u["start"] + u["end"]) / 2) or NONE for u in utts]
         claims = [(s["u"], s["product"]) for s in labels["spans"] if re.fullmatch(r"[PX]\d+", s["product"])]
-        windows.append({"fold": "val" if channel in held_out else "train", "codes": codes, "scores": scores,
-                        "pins": pins, "gold": gold, "claims": claims, "group": window["group"]})
+        windows.append({"fold": "val" if channel in held_out else "train", "codes": codes, "names": names,
+                        "scores": scores, "pins": pins, "gold": gold, "claims": claims, "group": window["group"],
+                        "session_id": window["session_id"], "start_ms": window["window_start_ms"],
+                        "ends": [u["end"] for u in utts]})
     return windows
 
 
