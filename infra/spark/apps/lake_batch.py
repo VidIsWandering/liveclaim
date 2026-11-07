@@ -10,6 +10,7 @@ application holds the worker's cores; Airflow schedules it (infra/airflow/dags/l
 
 import sys
 
+from pyspark.errors import AnalysisException
 from pyspark.sql import SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
@@ -49,8 +50,16 @@ def latest(spark: SparkSession, topic: str, schema: T.StructType, key: str):
     return rows.withColumn("_rank", F.row_number().over(rank)).where("_rank = 1").drop("_rank", "ingest_ms")
 
 
+def exists(spark: SparkSession, path: str) -> bool:
+    try:
+        spark.read.format("delta").load(path)
+    except AnalysisException:
+        return False
+    return True
+
+
 def upsert(spark: SparkSession, frame, path: str, key: str) -> None:
-    if not spark.catalog.tableExists(f"delta.`{path}`"):
+    if not exists(spark, path):
         frame.write.format("delta").save(path)
         return
     frame.createOrReplaceTempView("incoming")
