@@ -19,6 +19,7 @@ x-broker: &broker
     KAFKA_MIN_INSYNC_REPLICAS: 2
     KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     KAFKA_HEAP_OPTS: -Xms512m -Xmx1g
+    KAFKA_LOG_DIRS: /var/lib/kafka/data  # the volume; the image's default is inside the container
 
 x-cluster-env: &cluster-env
   KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
