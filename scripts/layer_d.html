@@ -11,13 +11,18 @@
   header h1 { font-size: 16px; margin: 0; }
   select, button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; cursor: pointer; }
   #progress { color: var(--mute); margin-left: auto; }
+  #tools { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #tools button { padding: 5px 10px; }
+  #tools button:disabled { color: var(--mute); opacity: .55; cursor: default; }
+  #tools .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  #finish { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; margin-left: auto; }
   #wavebox { flex-basis: 100%; display: flex; gap: 10px; align-items: center; }
   #wave { flex: 1; min-width: 0; height: 56px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; cursor: crosshair; touch-action: none; }
   #clock { color: var(--mute); font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
   #rules { max-width: 1240px; margin: 12px auto 0; padding: 0 16px; color: var(--mute); }
   #rules summary { cursor: pointer; color: var(--ink); }
   #layout { max-width: 1240px; margin: 8px auto 48px; padding: 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-  #side { position: sticky; top: 132px; max-height: calc(100vh - 144px); overflow: auto; }
+  #side { position: sticky; top: 176px; max-height: calc(100vh - 188px); overflow: auto; }
   #side h2 { font-size: 14px; margin: 6px 0; }
   #frame { width: 100%; max-height: 46vh; object-fit: contain; background: #000; border-radius: 4px; display: block; cursor: zoom-in; }
   #catalog { margin: 0; padding-left: 18px; color: var(--mute); font-size: 13px; }
@@ -45,13 +50,25 @@
   <label>Tốc độ <select id="speed"><option>1</option><option>0.85</option><option>0.7</option><option>0.5</option></select></label>
   <label>Nghe lại <select id="back"><option value="2">2 giây</option><option value="3" selected>3 giây</option><option value="5">5 giây</option></select></label>
   <span id="progress"></span>
+  <div id="tools">
+    <button id="whole" type="button">▶ Nghe cả câu</button>
+    <button id="pause" type="button">⏸ Dừng</button>
+    <button id="again" type="button">↺ Nghe lại đoạn vừa qua</button>
+    <button id="earlier" type="button" disabled>◀ Sớm hơn</button>
+    <button id="later" type="button" disabled>Muộn hơn ▶</button>
+    <span class="sep"></span>
+    <button id="tag" type="button" title="Bôi đen tên rồi bấm">Thẻ tên &lt;e&gt;</button>
+    <button id="unheard" type="button" title="Chèn [?], hoặc thay phần đang bôi đen">Không nghe ra [?]</button>
+    <button id="finish" type="button">✓ Xong, sang câu sau</button>
+  </div>
   <div id="wavebox"><canvas id="wave" role="img" aria-label="Dạng sóng của câu đang sửa"></canvas><span id="clock"></span></div>
 </header>
 <div id="saveError" role="alert">Chưa lưu được vào máy. Kiểm tra lệnh <code>scripts/layer_d.py serve</code> còn chạy không; đừng đóng trang.</div>
 <details id="rules" open>
   <summary>Cách sửa</summary>
-  <p><kbd>Ctrl</kbd>+<kbd>Enter</kbd> xong câu, sang câu sau và phát luôn. <kbd>Ctrl</kbd>+<kbd>Space</kbd> nghe lại cả câu. <kbd>Ctrl</kbd>+<kbd>E</kbd> bọc phần đang bôi đen bằng thẻ thực thể. <kbd>Ctrl</kbd>+<kbd>K</kbd> chèn <code>[?]</code>, hoặc thay phần đang bôi đen. Mọi thay đổi tự lưu.</p>
-  <p><b>Nghe kỹ một chỗ:</b> <kbd>Ctrl</kbd>+<kbd>B</kbd> quay lại vài giây vừa nghe, phát rồi <b>tự dừng đúng chỗ bạn vừa nhấn</b>; nhấn tiếp để nghe lại đúng khúc đó. <kbd>Ctrl</kbd>+<kbd>[</kbd> và <kbd>Ctrl</kbd>+<kbd>]</kbd> dời khúc đó sớm hơn hoặc muộn hơn nửa giây. <kbd>Esc</kbd> dừng ngay, nhấn lần nữa phát tiếp. Trên dạng sóng: kéo chuột chọn đúng khúc, thả ra là phát khúc đó rồi dừng; bấm một chỗ để nghe vài giây từ đó.</p>
+  <p>Nghe xong mỗi câu, bấm <b>Xong, sang câu sau</b>: câu tiếp theo tự phát. Mọi thay đổi tự lưu.</p>
+  <p><b>Nghe kỹ một chỗ:</b> đang nghe tới chỗ không rõ thì bấm ngay <b>Nghe lại đoạn vừa qua</b>. Audio quay lại vài giây rồi <b>tự dừng đúng chỗ vừa bấm</b>; bấm tiếp để nghe lại đúng khúc đó. <b>Sớm hơn</b>, <b>Muộn hơn</b> dời khúc đó nửa giây. Trên dạng sóng: kéo chuột chọn đúng khúc, thả ra là phát khúc đó rồi dừng; bấm một điểm để nghe vài giây từ đó.</p>
+  <p><b>Sửa chữ:</b> bôi đen tên rồi bấm <b>Thẻ tên</b> để bọc thẻ. <b>Không nghe ra</b> chèn <code>[?]</code> vào chỗ con trỏ, hoặc thay phần đang bôi đen.</p>
   <ul>
     <li><b>Âm thanh là căn cứ duy nhất.</b> Claude không nghe được: bản nháp có thể đọc rất xuôi mà vẫn sai, nên hãy nghe hết từng câu. Dòng dưới ô chữ là lời PhoWhisper: <mark style="background:#f6e3b4">vàng</mark> là từ Claude đổi theo Zipformer, <mark style="background:#f3c4bb">đỏ</mark> là từ Claude tự đoán từ ngữ cảnh, cần nghe kỹ nhất.</li>
     <li>Viết đúng lời nghe được, kể cả từ đệm và từ lặp ("ờ", "nha", "nha nha"). Số viết bằng chữ. Không cần sửa dấu câu, chữ hoa.</li>
@@ -159,6 +176,8 @@ function drawWave() {
   }
   if (dur) { g.fillStyle = color('--accent'); g.fillRect(player.currentTime / dur * w - 1, 0, 2, h); }
   clock.textContent = dur ? `${player.currentTime.toFixed(1)} / ${dur.toFixed(1)} giây` : '';
+  document.getElementById('pause').textContent = player.paused ? '▶ Phát tiếp' : '⏸ Dừng';
+  document.getElementById('earlier').disabled = document.getElementById('later').disabled = !sel;
 }
 function tick() {
   if (ticking) return;
@@ -206,7 +225,8 @@ function shiftRange(delta) {
 }
 function togglePause() {
   stopAt = null;
-  if (player.paused) start(); else { player.pause(); drawWave(); }
+  if (player.paused) start(); else player.pause();
+  drawWave();
 }
 const timeAt = e => { const r = wave.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * player.duration; };
 wave.onpointerdown = e => {
@@ -291,41 +311,45 @@ function render() {
   focusRow(next < 0 ? 0 : next, false);
   progress();
 }
+const currentBox = () => rowsEl.children[cur].querySelector('textarea');
+function finishRow() {
+  const row = seg.rows[cur];
+  if (tagsBad(row.text)) { rowsEl.children[cur].classList.add('bad'); return; }
+  row.done = true;
+  rowsEl.children[cur].classList.add('done');
+  save(row);
+  progress();
+  focusRow(cur + 1, true);
+}
+function replaceSelection(make) {
+  const ta = currentBox(), a = ta.selectionStart, b = ta.selectionEnd;
+  const text = make(ta.value.slice(a, b));
+  if (text === null) return;
+  ta.value = ta.value.slice(0, a) + text + ta.value.slice(b);
+  ta.selectionStart = ta.selectionEnd = a + text.length;
+  ta.dispatchEvent(new Event('input'));
+  save(seg.rows[cur]);
+  ta.focus({ preventScroll: true });
+}
+const wrapEntity = () => replaceSelection(s => s ? `<e>${s}</e>` : null);
+const markUnheard = () => replaceSelection(() => '[?]');
+const on = (id, action) => { document.getElementById(id).onclick = action; };
+on('whole', () => play(cur));
+on('pause', togglePause);
+on('again', replayBack);
+on('earlier', () => shiftRange(-0.5));
+on('later', () => shiftRange(0.5));
+on('tag', wrapEntity);
+on('unheard', markUnheard);
+on('finish', finishRow);
+// A button must not take focus, or the selection in the text box is lost.
+document.getElementById('tools').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); togglePause(); return; }
   if (!e.ctrlKey) return;
-  if (e.code === 'KeyB') { e.preventDefault(); replayBack(); return; }
-  if (e.code === 'BracketLeft') { e.preventDefault(); shiftRange(-0.5); return; }
-  if (e.code === 'BracketRight') { e.preventDefault(); shiftRange(0.5); return; }
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    const row = seg.rows[cur];
-    if (tagsBad(row.text)) { rowsEl.children[cur].classList.add('bad'); return; }
-    row.done = true;
-    rowsEl.children[cur].classList.add('done');
-    save(row);
-    progress();
-    focusRow(cur + 1, true);
-  } else if (e.code === 'Space') {
-    e.preventDefault();
-    play(cur);
-  } else if (e.key.toLowerCase() === 'k') {
-    e.preventDefault();
-    const ta = rowsEl.children[cur].querySelector('textarea');
-    const a = ta.selectionStart, b = ta.selectionEnd;
-    ta.value = ta.value.slice(0, a) + '[?]' + ta.value.slice(b);
-    ta.selectionStart = ta.selectionEnd = a + 3;
-    ta.dispatchEvent(new Event('input'));
-    save(seg.rows[cur]);
-  } else if (e.key.toLowerCase() === 'e') {
-    e.preventDefault();
-    const ta = rowsEl.children[cur].querySelector('textarea');
-    const a = ta.selectionStart, b = ta.selectionEnd;
-    if (a === b) return;
-    ta.value = ta.value.slice(0, a) + '<e>' + ta.value.slice(a, b) + '</e>' + ta.value.slice(b);
-    ta.dispatchEvent(new Event('input'));
-    save(seg.rows[cur]);
-  }
+  const action = { Enter: finishRow, Space: () => play(cur), KeyB: replayBack, KeyE: wrapEntity, KeyK: markUnheard,
+                   BracketLeft: () => shiftRange(-0.5), BracketRight: () => shiftRange(0.5) }[e.code];
+  if (action) { e.preventDefault(); action(); }
 });
 segSel.onchange = () => { seg = segments[segSel.selectedIndex]; render(); };
 fetch('/data').then(r => r.json()).then(d => {
