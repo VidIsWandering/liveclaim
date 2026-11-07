@@ -65,7 +65,7 @@ def load() -> list[dict]:
         windows.append({"fold": "val" if channel in held_out else "train", "codes": codes, "names": names,
                         "scores": scores, "pins": pins, "gold": gold, "claims": claims, "group": window["group"],
                         "session_id": window["session_id"], "start_ms": window["window_start_ms"],
-                        "ends": [u["end"] for u in utts]})
+                        "ends": [u["end"] for u in utts], "texts": [u["text"] for u in utts]})
     return windows
 
 
