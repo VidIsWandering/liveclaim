@@ -4,11 +4,11 @@ application, so that they share the worker's cores through FAIR pools.
     spark-submit pipeline.py q1 [q2 ...]
 
 Q1  lc.utterance -> ASR service -> lc.transcript   (Served, T1)
-Q2  lc.transcript -> claim spans -> lc.claim       (Embedded, T2; state per session)
+Q2  lc.transcript + lc.shopping -> claims with their product -> lc.claim   (Embedded T2, T3; state per session)
 
-Q2 keeps the last utterances of each session as state because T2 reads them as context; the product
-grounding of T3 will live in the same state. Rows of one group arrive unordered inside a micro-batch,
-so they are sorted first (docs/04-he-thong.md §10). Kafka sinks are at-least-once: a batch replayed after a crash sends its messages again, and readers
+Q2 reads both topics in one source and keeps per session the HMM belief over the catalog (T3), the card
+changes, and the last utterances if the T2 model reads context. Rows of one group arrive unordered inside
+a micro-batch, so they are sorted first (docs/04-he-thong.md §10). Kafka sinks are at-least-once: a batch replayed after a crash sends its messages again, and readers
 upsert by utterance id (principle 4). Every output carries the input's emitted_ms and its own wall
 clock, so latency comes from data alone (principle 6).
 """
@@ -32,6 +32,7 @@ ASR_URL = "http://asr:8000/transcribe"
 ASR_BATCH = 16
 ASR_RETRIES = 6  # about a minute of backoff, enough for a service restart
 T2_MODEL = "/opt/liveclaim/models/t2"
+WEBHDFS = "http://namenode:9870/webhdfs/v1/liveclaim/raw"
 SESSION_IDLE_MS = 30 * 60 * 1000  # a session silent this long is over and its state is dropped
 
 UTTERANCE = T.StructType([
@@ -66,12 +67,18 @@ CLAIM = T.StructType([
     T.StructField("aspect", T.StringType()),
     T.StructField("risk", T.StringType()),
     T.StructField("risk_score", T.DoubleType()),
+    T.StructField("product", T.StringType()),
+    T.StructField("product_score", T.DoubleType()),
+    T.StructField("pinned", T.StringType()),
     T.StructField("emitted_ms", T.LongType()),
     T.StructField("transcribed_ms", T.LongType()),
     T.StructField("claimed_ms", T.LongType()),
 ])
-SESSION_STATE = T.StructType([T.StructField("recent", T.StringType())])
+SESSION_EVENT = T.StructType([*TRANSCRIPT.fields, T.StructField("kind", T.StringType()),
+                              T.StructField("product_id", T.StringType())])
+SESSION_STATE = T.StructType([T.StructField("json", T.StringType())])
 _extractor = None
+_catalogs: dict[str, tuple[list, list, dict]] = {}
 
 
 def extractor():
@@ -81,6 +88,16 @@ def extractor():
         from liveclaim.t2 import ClaimExtractor
         _extractor = ClaimExtractor(T2_MODEL)
     return _extractor
+
+
+def load_catalog(session_id: str) -> tuple[list, list, dict]:
+    """Product codes, names, and TikTok product id -> code, once per session per worker."""
+    if session_id not in _catalogs:
+        res = requests.get(f"{WEBHDFS}/{session_id}/catalog.json?op=OPEN&user.name=root", timeout=30)
+        products = res.json()["products"] if res.status_code == 200 else []
+        _catalogs[session_id] = ([p["code"] for p in products], [p.get("name") or "" for p in products],
+                                 {str(p["product_id"]): p["code"] for p in products})
+    return _catalogs[session_id]
 
 
 def post_with_retry(http: requests.Session, body: dict) -> list[dict]:
@@ -112,29 +129,43 @@ def transcribe(frames: Iterator[pd.DataFrame]) -> Iterator[pd.DataFrame]:
 
 
 def session_claims(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState) -> Iterator[pd.DataFrame]:
-    """Claims of one session's new utterances, with the session's last utterances as context."""
+    """Claims of one session's new utterances, each with the product the tracker is on at that moment."""
+    from liveclaim.t3 import PinHistory, ProductTracker
+
     if state.hasTimedOut:
         state.remove()
         return
+    session_id = key[0]
     model = extractor()
-    recent = json.loads(state.get[0]) if state.exists else []
-    rows = pd.concat(list(frames)).sort_values("start_ms")
-    rows = rows[rows["text"].notna() & (rows["text"] != "")]
+    saved = json.loads(state.get[0]) if state.exists else {}
+    codes, names, by_id = load_catalog(session_id)
+    belief = saved.get("belief")
+    tracker = ProductTracker(codes, names, belief=belief if belief and len(belief) == len(codes) + 1 else None) \
+        if codes else None
+    pins = PinHistory(saved.get("pins"))
+    recent = saved.get("recent", [])
+    rows = pd.concat(list(frames))
+    for card in rows[rows["kind"].isin(["pop", "unpop"])].sort_values("t_ms").itertuples(index=False):
+        pins.add(int(card.t_ms), by_id.get(str(card.product_id)) if card.kind == "pop" else None)
+    utts = rows[rows["kind"].isna() & rows["text"].notna() & (rows["text"] != "")].sort_values("start_ms")
     items = []
-    for text in rows["text"]:
+    for text in utts["text"]:
         items.append((text, list(recent)))
         recent = [*recent, text][-model.context:] if model.context else []
     now = int(time.time() * 1000)
     out = []
-    for claims, row in zip(model.extract(items), rows.itertuples(index=False), strict=True):
+    for claims, row in zip(model.extract(items), utts.itertuples(index=False), strict=True):
+        pinned = pins.at(int(row.end_ms))
+        product, score = tracker.step(row.text, pinned) if tracker else (None, None)
         for c in claims:
             digest = hashlib.sha1(f"{row.utterance_id}:{c.start}:{c.end}:{c.aspect}".encode()).hexdigest()[:16]
-            out.append({"v": 1, "claim_id": digest, "session_id": key[0], "utterance_id": row.utterance_id,
+            out.append({"v": 1, "claim_id": digest, "session_id": session_id, "utterance_id": row.utterance_id,
                         "t_ms": row.t_ms, "start_ms": row.start_ms, "end_ms": row.end_ms, "word_start": c.start,
                         "word_end": c.end, "text": c.text, "aspect": c.aspect, "risk": c.risk,
-                        "risk_score": c.risk_score, "emitted_ms": row.emitted_ms,
-                        "transcribed_ms": row.transcribed_ms, "claimed_ms": now})
-    state.update((json.dumps(recent, ensure_ascii=False),))
+                        "risk_score": c.risk_score, "product": product, "product_score": score, "pinned": pinned,
+                        "emitted_ms": row.emitted_ms, "transcribed_ms": row.transcribed_ms, "claimed_ms": now})
+    state.update((json.dumps({"belief": tracker.belief.tolist() if tracker else None, "pins": pins.changes,
+                              "recent": recent}, ensure_ascii=False),))
     state.setTimeoutDuration(SESSION_IDLE_MS)
     if out:
         yield pd.DataFrame(out, columns=CLAIM.fieldNames())
@@ -158,10 +189,10 @@ def q1(spark: SparkSession):
 
 
 def q2(spark: SparkSession):
-    claims = (read_topic(spark, "lc.transcript", TRANSCRIPT).groupBy("session_id")
+    claims = (read_topic(spark, "lc.transcript,lc.shopping", SESSION_EVENT).groupBy("session_id")
               .applyInPandasWithState(session_claims, CLAIM, SESSION_STATE, "append",
                                       GroupStateTimeout.ProcessingTimeTimeout))
-    return to_kafka(claims, "lc.claim", "q2_claims", "2 seconds")
+    return to_kafka(claims, "lc.claim", "q2_products", "2 seconds")
 
 
 QUERIES = {"q1": q1, "q2": q2}
