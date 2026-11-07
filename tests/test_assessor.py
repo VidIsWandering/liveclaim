@@ -6,7 +6,7 @@ pytest.importorskip("confluent_kafka")
 
 from liveclaim.legal import load_chunks
 from liveclaim.services.assessor import CACHE_SCORE, Assessor, chunk_view, reusable
-from liveclaim.t4 import PREFIX_IDS, Precedent
+from liveclaim.t4 import Precedent
 
 CHUNKS = {c.id: c for c in load_chunks()}
 ALERT = {"alert_id": "a", "session_id": "s", "texts": ["trị mụn"], "rules": ["R01"], "aspect": "CONG_DUNG", "risk": "VI_PHAM",
@@ -34,7 +34,7 @@ class FakeStore:
 
 
 def good_llm(system, user):
-    return {"risk": "VI_PHAM", "articles": [PREFIX_IDS[0]], "reason": "Nói như thuốc."}
+    return "Lời nói có dấu hiệu nói như thuốc."
 
 
 def broken_llm(system, user):
@@ -59,19 +59,28 @@ def test_a_moderator_precedent_comes_before_a_nearer_one():
     assert reusable(near).text == "b"
 
 
-def test_far_precedents_go_to_the_llm_and_the_answer_is_kept():
-    near = [Precedent("khác", "CAN_CAN_CU", ("R12",), 0.85)]
+def test_the_llm_only_explains_and_writes_no_precedent():
+    near = [Precedent("khác", "CAN_CAN_CU", ("R12",), 0.85), Precedent("nữa", "CAN_CAN_CU", ("R12",), 0.84)]
     assessor, store = make(near)
     out = assessor.assess(ALERT)
-    assert out["source"] == "llm" and out["articles"][0]["id"] == PREFIX_IDS[0]
-    assert store.written[0]["source"] == "llm" and store.written[0]["text"] == "trị mụn"
+    assert out["source"] == "llm" and out["reason"].startswith("Lời nói") and store.written == []
+    assert out["risk"] == "VI_PHAM" and out["agree"] is False
+    assert [a["id"] for a in out["articles"]] == ["nd-342-2025-ndcp:D4:K2"]
 
 
-def test_a_failed_llm_falls_back_to_the_vote_and_writes_no_precedent():
-    near = [Precedent("x", "CAN_CAN_CU", ("R12",), 0.8), Precedent("y", "CAN_CAN_CU", ("R12",), 0.8)]
-    assessor, store = make(near, broken_llm)
+def test_the_vote_can_raise_the_level():
+    near = [Precedent(str(i), "VI_PHAM", ("R01",), 0.85) for i in range(4)]
+    assessor, _ = make(near)
+    out = assessor.assess({**ALERT, "risk": "CAN_CAN_CU"})
+    assert out["risk"] == "VI_PHAM" and out["t2_risk"] == "CAN_CAN_CU" and out["vote_risk"] == "VI_PHAM"
+
+
+def test_a_failed_llm_leaves_level_and_citations_intact():
+    near = [Precedent("x", "VI_PHAM", ("R01",), 0.8), Precedent("y", "VI_PHAM", ("R01",), 0.8)]
+    assessor, _ = make(near, broken_llm)
     out = assessor.assess(ALERT)
-    assert out["source"] == "vote" and out["risk"] == "CAN_CAN_CU" and store.written == []
+    assert out["source"] == "template" and out["risk"] == "VI_PHAM" and out["articles"] and out["agree"] is True
+    assert '"x"' in out["reason"]
 
 
 def test_no_precedents_and_no_llm_still_gives_an_assessment():

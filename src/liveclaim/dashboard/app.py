@@ -114,9 +114,14 @@ def assessment(a: pd.Series) -> None:
     if pd.isna(a.assessed_source):
         st.caption(":material/hourglass_top: Legal assessment in progress.")
         return
-    origin = {"llm": "LLM with precedents", "precedent": "a close precedent", "vote": "precedent vote (LLM unavailable)"}
-    st.markdown(f"**Assessment:** {RISK_LABEL.get(a.assessed_risk, a.assessed_risk)}, from {origin.get(a.assessed_source, a.assessed_source)}. "
-                f"{a.reason}")
+    agreement = ("Claim model and precedents agree" if a.agree else
+                 f"Claim model says {RISK_LABEL.get(a.t2_risk, a.t2_risk)}, precedents say {RISK_LABEL.get(a.vote_risk, a.vote_risk)}: check closely")
+    st.markdown(f"**Assessment: {RISK_LABEL.get(a.assessed_risk, a.assessed_risk)}**")
+    st.caption(agreement)
+    if a.reviewed_reason:
+        st.markdown(f"Reviewed reason for a close claim, *{a.reviewed_claim}*: {a.reviewed_reason}")
+    if a.assessed_source != "precedent":
+        st.caption(f"AI draft, not reviewed: {a.reason}")
     if a.articles:
         with st.expander("Provisions to check, verbatim"):
             for item in a.articles:
@@ -145,7 +150,8 @@ def page_alerts() -> None:
     left, right = st.columns(2)
     status = left.segmented_control("Status", ["open", "confirmed", "dismissed"], default="open")
     kinds = right.multiselect("Kind", ["HIGH", "MEDIUM"], default=["HIGH", "MEDIUM"])
-    alerts = query("""SELECT a.*, s.risk AS assessed_risk, s.reason, s.source AS assessed_source, s.articles, s.precedents
+    alerts = query("""SELECT a.*, s.risk AS assessed_risk, s.reason, s.source AS assessed_source, s.articles, s.precedents,
+                             s.t2_risk, s.vote_risk, s.agree, s.reviewed_reason, s.reviewed_claim
                       FROM alerts a LEFT JOIN assessments s USING (alert_id)
                       WHERE a.status = %s AND a.kind = ANY(%s) ORDER BY a.created_ms DESC LIMIT %s""",
                    (status or "open", kinds, ALERTS_PER_PAGE))

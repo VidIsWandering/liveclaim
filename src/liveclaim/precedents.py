@@ -34,7 +34,7 @@ class PrecedentStore:
         res.raise_for_status()
 
     def upsert(self, rows: list[tuple[np.ndarray, dict]]) -> None:
-        """(vector, payload with text, risk, rules, aspect, source) rows."""
+        """(vector, payload with text, risk, rules, aspect, source, why) rows."""
         points = [{"id": point_id(p["text"]), "vector": [float(x) for x in v], "payload": p} for v, p in rows]
         self.http.put(f"{self.url}/points?wait=true", json={"points": points}, timeout=60).raise_for_status()
 
@@ -43,4 +43,4 @@ class PrecedentStore:
         res = self.http.post(f"{self.url}/points/search", json=body, timeout=30)
         res.raise_for_status()
         return [Precedent(h["payload"]["text"], h["payload"]["risk"], tuple(h["payload"].get("rules", [])), h["score"],
-                          h["payload"].get("source", "label")) for h in res.json()["result"]]
+                          h["payload"].get("source", "label"), h["payload"].get("why", "")) for h in res.json()["result"]]

@@ -219,10 +219,11 @@ services:
     image: ghcr.io/ggml-org/llama.cpp:server
     container_name: liveclaim-llm
     # Qwen3-VL-4B (GGUF Q4_K_M) for T4 and, with the vision projector, T3. One slot: a second adds no throughput
-    # on this CPU (12/10), and one slot keeps the fixed legal prefix in its cache.
+    # on this CPU (12/10), and one slot keeps the fixed legal prefix in its cache. Four threads leave the streaming
+    # path its cores: with ten, alert latency went from 16 s to 25-36 s.
     command: >
       -m /models/Qwen3VL-4B-Instruct-Q4_K_M.gguf --mmproj /models/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf
-      -c 6144 --parallel 1 -t ${LLM_THREADS:-6} -tb ${LLM_THREADS_BATCH:-10} --host 0.0.0.0 --port 8080 --jinja
+      -c 6144 --parallel 1 -t ${LLM_THREADS:-4} -tb ${LLM_THREADS_BATCH:-4} --host 0.0.0.0 --port 8080 --jinja
     ports: ["28090:8080"]
     volumes: ["../models/llm:/models:ro"]
 

@@ -58,8 +58,13 @@ CREATE INDEX alerts_open ON alerts (status, created_ms DESC);
 CREATE TABLE assessments (
     alert_id    text PRIMARY KEY,
     risk        text,
-    reason      text,
-    source      text,  -- precedent, llm, vote
+    reason      text,  -- unreviewed draft
+    reviewed_reason text,  -- the reviewed reason of the closest claim of the same level
+    reviewed_claim  text,
+    source      text,  -- how the explanation was made: precedent, llm, template
+    t2_risk     text,
+    vote_risk   text,
+    agree       boolean,
     articles    jsonb NOT NULL DEFAULT '[]',
     precedents  jsonb NOT NULL DEFAULT '[]',
     emitted_ms  bigint,

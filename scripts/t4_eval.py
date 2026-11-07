@@ -1,11 +1,12 @@
-"""Evaluate T4 on the held-out channels (docs/05-danh-gia.md): risk level and citations, three ways.
+"""Evaluate T4 on the held-out channels (docs/05-danh-gia.md): level and citations, then sample explanations.
 
-    uv run python scripts/t4_eval.py --no-llm                     # precedent vote against T2, all claims
-    uv run python scripts/t4_eval.py --url http://localhost:28090 --per-class 20
+    uv run python scripts/t4_eval.py --no-llm
+    uv run python scripts/t4_eval.py --url http://localhost:28090 --per-class 4     # explanations for hand rating
 
 Precedents are the reviewed claims of the train channels. Claims come from the seven held-out channels, on gold
 spans, so the level is judged apart from span extraction. A citation counts when the claim has reviewed rules and
-at least one cited article belongs to them.
+at least one cited article belongs to them. The LLM only writes explanations: on its own it reached macro-F1 0.63
+against 0.80 for T2 (run of 07/11/2026; see liveclaim/t4.py).
 """
 
 import argparse
@@ -24,6 +25,8 @@ from liveclaim.legal import RULE_CHUNKS, load_chunks
 from liveclaim.t4 import (
     RISKS,
     Precedent,
+    articles_of,
+    combine,
     parse_reply,
     request_body,
     system_prompt,
@@ -43,7 +46,7 @@ def load_claims() -> tuple[list[dict], list[dict]]:
     for window, labels in pairs:
         target = held if window["session_id"].split("_")[0] in held_out else past
         target += [{"text": s["text"], "aspect": s["aspect"], "risk": s["risk"], "rules": tuple(s.get("rules", [])),
-                    "product": s.get("product")} for s in labels["spans"]]
+                    "product": s.get("product"), "why": s.get("why", "")} for s in labels["spans"]]
     unique = {c["text"]: c for c in past}
     return held, sorted(unique.values(), key=lambda c: c["text"])
 
@@ -77,7 +80,7 @@ def main() -> None:
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--url", default="http://localhost:28090")
     ap.add_argument("--per-class", type=int, default=20)
-    ap.add_argument("--out", type=Path, default=Path("data/t4/eval.jsonl"))
+    ap.add_argument("--out", type=Path, default=Path("data/t4/explanations.jsonl"))
     args = ap.parse_args()
     held, past = load_claims()
     embedder = Embedder("models/embed/multilingual-e5-small", threads=4)
@@ -85,7 +88,7 @@ def main() -> None:
 
     def neighbours(text: str) -> list[Precedent]:
         scores = index @ embedder.query(text)
-        return [Precedent(past[i]["text"], past[i]["risk"], past[i]["rules"], float(scores[i]))
+        return [Precedent(past[i]["text"], past[i]["risk"], past[i]["rules"], float(scores[i]), "label", past[i]["why"])
                 for i in np.argsort(-scores)[:NEIGHBOURS]]
 
     print(len(held), "held-out claims,", len(past), "precedents")
@@ -93,45 +96,44 @@ def main() -> None:
     known = [c for c in held if " ".join(words_of(c["text"])) in t2]
     report("T2", [(c["risk"], t2[" ".join(words_of(c["text"]))]) for c in known])
     report("Precedent vote (7, e5-small)", [(c["risk"], vote(neighbours(c["text"]))[0]) for c in held])
+    both = [(c, t2[" ".join(words_of(c["text"]))], neighbours(c["text"])) for c in known]
+    report("Higher of T2 and the vote", [(c["risk"], combine(level, vote(near)[0])) for c, level, near in both])
+    agreed = [(c, level) for c, level, near in both if level == vote(near)[0]]
+    print(f"T2 and the vote agree on {len(agreed)}/{len(both)}, right "
+          f"{sum(c['risk'] == level for c, level in agreed) / len(agreed):.3f}")
+    ruled = [(c, articles_of(vote(near)[1])[:3]) for c, _, near in both if c["rules"]]
+    fit = sum(any(a == g or a.startswith(g + ":") or g.startswith(a + ":") for a in ids for r in c["rules"]
+                  for g in RULE_CHUNKS.get(r, [])) for c, ids in ruled)
+    print(f"citations from the precedents fit a reviewed rule: {fit}/{len(ruled)}")
     if args.no_llm:
         return
     rng = random.Random(363)
     by_risk = collections.defaultdict(list)
-    for c in held:
-        by_risk[c["risk"]].append(c)
-    sample = [c for r in RISKS for c in rng.sample(by_risk[r], min(args.per_class, len(by_risk[r])))]
-    system = system_prompt({c.id: c for c in load_chunks()})
+    for row in both:
+        by_risk[row[0]["risk"]].append(row)
+    sample = [row for r in RISKS for row in rng.sample(by_risk[r], min(args.per_class, len(by_risk[r])))]
+    chunks = {c.id: c for c in load_chunks()}
+    system = system_prompt(chunks)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    rows, seconds = [], []
+    seconds = []
     with args.out.open("w", encoding="utf-8") as f:
-        for i, c in enumerate(sample):
-            near = neighbours(c["text"])
-            body = request_body(system, user_prompt(c["text"], c["aspect"], c["product"], near[:5]))
+        for c, level, near in sample:
+            voted, rules = vote(near)
+            risk = combine(level, voted)
+            cited = [f"{chunks[i].citation}: {chunks[i].text}" for i in articles_of(rules)[:3] if i in chunks]
+            body = request_body(system, user_prompt(c["text"], c["aspect"], c["product"], risk, cited, near))
             started = time.time()
             req = urllib.request.Request(f"{args.url}/v1/chat/completions", data=json.dumps(body).encode(),
                                          headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600) as res:
                 reply = json.load(res)
             seconds.append(time.time() - started)
-            try:
-                out = parse_reply(reply["choices"][0]["message"]["content"])
-            except (ValueError, KeyError) as e:
-                print("bad reply", repr(e)[:80], flush=True)
-                continue
-            rows.append((c, out))
-            f.write(json.dumps({"claim": c, "reply": out, "seconds": round(seconds[-1], 1)}, ensure_ascii=False) + "\n")
+            reason = parse_reply(reply["choices"][0]["message"]["content"])
+            f.write(json.dumps({"claim": c, "risk": risk, "cited": cited, "reason": reason, "seconds": round(seconds[-1], 1)},
+                               ensure_ascii=False) + "\n")
             f.flush()
-            if i % 10 == 9:
-                print(f"{i + 1}/{len(sample)} median {sorted(seconds)[len(seconds) // 2]:.1f} s", flush=True)
-    report("LLM + precedents", [(c["risk"], o["risk"]) for c, o in rows])
-    report("Same sample: precedent vote", [(c["risk"], vote(neighbours(c["text"]))[0]) for c, _ in rows])
-    same = [(c["risk"], t2[" ".join(words_of(c["text"]))]) for c, _ in rows if " ".join(words_of(c["text"])) in t2]
-    report("Same sample: T2", same)
-    ruled = [(c, o) for c, o in rows if c["rules"]]
-    good = sum(any(a == g or a.startswith(g + ":") for a in o["articles"] for r in c["rules"] for g in RULE_CHUNKS.get(r, []))
-               for c, o in ruled)
-    print(f"citation fits a reviewed rule: {good}/{len(ruled)}; seconds per call: median "
-          f"{sorted(seconds)[len(seconds) // 2]:.1f}, first {seconds[0]:.1f}, max {max(seconds):.1f}")
+    print(f"{len(seconds)} explanations; seconds per call: median {sorted(seconds)[len(seconds) // 2]:.1f}, "
+          f"first {seconds[0]:.1f}, max {max(seconds):.1f}")
 
 
 if __name__ == "__main__":

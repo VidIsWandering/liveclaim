@@ -24,7 +24,7 @@ def main() -> None:
             continue
         for s in labels["spans"]:
             claims[s["text"]] = {"text": s["text"], "risk": s["risk"], "rules": s.get("rules", []), "aspect": s["aspect"],
-                                 "source": "label"}
+                                 "source": "label", "why": s.get("why", "")}
     store = PrecedentStore(args.url)
     store.ensure()
     embedder = Embedder("models/embed/multilingual-e5-small", threads=4)
