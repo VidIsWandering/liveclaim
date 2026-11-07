@@ -120,7 +120,9 @@ def assessment(a: pd.Series) -> None:
     st.caption(agreement)
     if a.reviewed_reason:
         st.markdown(f"Reviewed reason for a close claim, *{a.reviewed_claim}*: {a.reviewed_reason}")
-    if a.assessed_source != "precedent":
+    if a.assessed_source == "pending":
+        st.caption(":material/edit_note: AI draft of the reason is being written.")
+    elif a.assessed_source != "precedent":
         st.caption(f"AI draft, not reviewed: {a.reason}")
     if a.articles:
         with st.expander("Provisions to check, verbatim"):
@@ -234,6 +236,10 @@ def page_system() -> None:
                  percentile_cont(0.5) WITHIN GROUP (ORDER BY (assessed_ms - emitted_ms) / 1000.0),
                  percentile_cont(0.95) WITHIN GROUP (ORDER BY (assessed_ms - emitted_ms) / 1000.0),
                  MAX((assessed_ms - emitted_ms) / 1000.0) FROM assessments""")
+    parts.append("""SELECT 'AI draft (emitted to drafted reason)', COUNT(drafted_ms),
+                 percentile_cont(0.5) WITHIN GROUP (ORDER BY (drafted_ms - emitted_ms) / 1000.0),
+                 percentile_cont(0.95) WITHIN GROUP (ORDER BY (drafted_ms - emitted_ms) / 1000.0),
+                 MAX((drafted_ms - emitted_ms) / 1000.0) FROM assessments WHERE source = 'llm'""")
     latency = query(" UNION ALL ".join(parts))
     tiles = st.columns(3)
     claim = latency[latency.stage.str.startswith("Claim")].iloc[0]

@@ -51,13 +51,14 @@ ON CONFLICT (alert_id) DO NOTHING
 """
 ASSESSMENT = """
 INSERT INTO assessments (alert_id, risk, reason, reviewed_reason, reviewed_claim, source, t2_risk, vote_risk, agree, articles,
-    precedents, emitted_ms, assessed_ms)
+    precedents, emitted_ms, assessed_ms, drafted_ms)
 VALUES (%(alert_id)s, %(risk)s, %(reason)s, %(reviewed_reason)s, %(reviewed_claim)s, %(source)s, %(t2_risk)s, %(vote_risk)s,
-    %(agree)s, %(articles)s, %(precedents)s, %(emitted_ms)s, %(assessed_ms)s)
+    %(agree)s, %(articles)s, %(precedents)s, %(emitted_ms)s, %(assessed_ms)s, %(drafted_ms)s)
 ON CONFLICT (alert_id) DO UPDATE SET risk = EXCLUDED.risk, reason = EXCLUDED.reason, reviewed_reason = EXCLUDED.reviewed_reason,
     reviewed_claim = EXCLUDED.reviewed_claim, source = EXCLUDED.source, t2_risk = EXCLUDED.t2_risk,
     vote_risk = EXCLUDED.vote_risk, agree = EXCLUDED.agree, articles = EXCLUDED.articles, precedents = EXCLUDED.precedents,
-    assessed_ms = EXCLUDED.assessed_ms
+    assessed_ms = EXCLUDED.assessed_ms, drafted_ms = EXCLUDED.drafted_ms
+WHERE assessments.drafted_ms IS NULL OR EXCLUDED.drafted_ms IS NOT NULL  -- a replayed first message keeps the draft
 """
 
 
@@ -72,7 +73,8 @@ def statement(topic: str, row: dict) -> tuple[str, dict]:
     if topic == "lc.alert":
         return ALERT, row
     if topic == "lc.assessment":
-        return ASSESSMENT, {**row, "articles": Jsonb(row["articles"]), "precedents": Jsonb(row["precedents"])}
+        return ASSESSMENT, {"drafted_ms": None, **row, "articles": Jsonb(row["articles"]),
+                            "precedents": Jsonb(row["precedents"])}
     raise ValueError(topic)
 
 

@@ -41,7 +41,8 @@ def write_batch(df, batch_id: int) -> None:
 def start(spark: SparkSession):
     raw = (spark.readStream.format("kafka")
            .option("kafka.bootstrap.servers", os.environ.get("KAFKA_BOOTSTRAP", "kafka:9092")).option("subscribe", ",".join(TOPICS))
-           .option("startingOffsets", "earliest").option("failOnDataLoss", "false").load())
+           .option("startingOffsets", "earliest").option("failOnDataLoss", "false")
+           .option("kafka.fetch.max.wait.ms", os.environ.get("KAFKA_FETCH_WAIT_MS", "20")).load())  # see pipeline.py
     rows = (raw.select("topic", "partition", "offset", F.col("timestamp").alias("kafka_ts"),
                        F.col("value").cast("string").alias("payload"))
             .withColumn("c", F.from_json("payload", COMMON)).select("*", "c.*").drop("c")

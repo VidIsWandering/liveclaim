@@ -1,5 +1,5 @@
 FROM python:3.11-slim
-RUN pip install --no-cache-dir onnxruntime tokenizers numpy fastapi uvicorn
+RUN pip install --no-cache-dir onnxruntime==1.23.2 tokenizers==0.23.3 numpy fastapi uvicorn
 WORKDIR /app
 COPY src/liveclaim/__init__.py src/liveclaim/t2.py src/liveclaim/text.py src/liveclaim/
 COPY src/liveclaim/services/__init__.py src/liveclaim/services/claims.py src/liveclaim/services/

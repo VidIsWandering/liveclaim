@@ -5,7 +5,13 @@ pytest.importorskip("onnxruntime")
 pytest.importorskip("confluent_kafka")
 
 from liveclaim.legal import load_chunks
-from liveclaim.services.assessor import CACHE_SCORE, Assessor, chunk_view, reusable
+from liveclaim.services.assessor import (
+    CACHE_SCORE,
+    DRAFT_MAX_AGE_MS,
+    Assessor,
+    chunk_view,
+    reusable,
+)
 from liveclaim.t4 import Precedent
 
 CHUNKS = {c.id: c for c in load_chunks()}
@@ -52,6 +58,7 @@ def test_a_close_precedent_skips_the_llm():
     out = assessor.assess(ALERT)
     assert out["source"] == "precedent" and out["risk"] == "VI_PHAM"
     assert "nd-342-2025-ndcp:D4:K2" in [a["id"] for a in out["articles"]]
+    assert assessor.draft(out) is None
 
 
 def test_a_moderator_precedent_comes_before_a_nearer_one():
@@ -59,13 +66,25 @@ def test_a_moderator_precedent_comes_before_a_nearer_one():
     assert reusable(near).text == "b"
 
 
-def test_the_llm_only_explains_and_writes_no_precedent():
+def test_the_legal_basis_goes_out_before_the_llm_is_asked():
+    calls = []
     near = [Precedent("khác", "CAN_CAN_CU", ("R12",), 0.85), Precedent("nữa", "CAN_CAN_CU", ("R12",), 0.84)]
-    assessor, store = make(near)
+    assessor, _ = make(near, lambda system, user: calls.append(user) or "x")
     out = assessor.assess(ALERT)
-    assert out["source"] == "llm" and out["reason"].startswith("Lời nói") and store.written == []
+    assert calls == [] and out["source"] == "pending" and out["drafted_ms"] is None
     assert out["risk"] == "VI_PHAM" and out["agree"] is False
     assert [a["id"] for a in out["articles"]] == ["nd-342-2025-ndcp:D4:K2"]
+
+
+def test_the_llm_only_explains_and_writes_no_precedent():
+    near = [Precedent("khác", "VI_PHAM", ("R01",), 0.85, why="Nói như thuốc."), Precedent("nữa", "CAN_CAN_CU", ("R12",), 0.84)]
+    seen = []
+    assessor, store = make(near, lambda system, user: seen.append(user) or good_llm(system, user))
+    first = assessor.assess(ALERT)
+    out = assessor.draft(first, now_ms=first["assessed_ms"] + 1000)
+    assert out["source"] == "llm" and out["reason"].startswith("Lời nói") and store.written == []
+    assert out["drafted_ms"] and out["assessed_ms"] == first["assessed_ms"] and out["articles"] == first["articles"]
+    assert '"khác": Nói như thuốc.' in seen[0] and "trị mụn" in seen[0]
 
 
 def test_the_vote_can_raise_the_level():
@@ -78,9 +97,17 @@ def test_the_vote_can_raise_the_level():
 def test_a_failed_llm_leaves_level_and_citations_intact():
     near = [Precedent("x", "VI_PHAM", ("R01",), 0.8), Precedent("y", "VI_PHAM", ("R01",), 0.8)]
     assessor, _ = make(near, broken_llm)
-    out = assessor.assess(ALERT)
+    first = assessor.assess(ALERT)
+    out = assessor.draft(first, now_ms=first["assessed_ms"])
     assert out["source"] == "template" and out["risk"] == "VI_PHAM" and out["articles"] and out["agree"] is True
-    assert '"x"' in out["reason"]
+    assert '"x"' in out["reason"] and out["drafted_ms"]
+
+
+def test_a_stale_draft_keeps_the_template_without_asking():
+    assessor, _ = make([Precedent("x", "VI_PHAM", ("R01",), 0.8)], broken_llm)
+    first = assessor.assess(ALERT)
+    out = assessor.draft(first, now_ms=first["assessed_ms"] + DRAFT_MAX_AGE_MS + 1)
+    assert out["source"] == "template" and out["reason"] == first["reason"]
 
 
 def test_no_precedents_and_no_llm_still_gives_an_assessment():

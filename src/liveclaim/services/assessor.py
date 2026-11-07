@@ -4,12 +4,14 @@ A Kafka consumer rather than a call from Spark: an LLM call takes tens of second
 micro-batch. The alert reaches the dashboard at once, its assessment follows, and Kafka is the queue.
 
 For each alert the nearest precedents give a vote and rules. The level is the higher of T2's and the vote, and the
-articles follow the rules (`liveclaim.t4` has the numbers behind this). A close precedent needs no explanation
-(cosine 0.92: 10.5% of claims, level right 0.89); otherwise the LLM writes one sentence, or a template does if it
-fails, so an assessment never waits on the LLM for anything but wording. The 4B model's sentences are weak (it calls
-plain claims "like a medicine"), so the moderator sees the reviewed reason of the closest same-level claim first and
-the sentence as an unreviewed draft. Only people create precedents: a decision on lc.review enters the store, and
-the machine's own output does not, so an unreviewed call cannot become a standard.
+articles follow the rules (`liveclaim.t4` has the numbers behind this). That assessment goes out at once. A close
+precedent (cosine 0.92: 10.5% of claims, level right 0.89) also gives its wording; otherwise the assessment is
+`pending` and a second consumer of lc.assessment asks the LLM for one sentence and sends the assessment again with
+it. The legal basis therefore never waits on the LLM, which on this laptop took 3-4 cores and tripled claim latency
+when it sat in the alert path (docs/05-danh-gia.md §3). The 4B model's sentences are weak (it calls plain claims
+"like a medicine"), so the moderator sees the reviewed reason of the closest same-level claim first and the sentence
+as an unreviewed draft. Only people create precedents: a decision on lc.review enters the store, and the machine's
+own output does not, so an unreviewed call cannot become a standard.
 
     python -m liveclaim.services.assessor
 """
@@ -28,6 +30,7 @@ from liveclaim.embed import Embedder
 from liveclaim.legal import load_chunks
 from liveclaim.precedents import PrecedentStore
 from liveclaim.t4 import (
+    EXAMPLES,
     Precedent,
     articles_of,
     combine,
@@ -43,6 +46,7 @@ CACHE_SCORE = 0.92
 NEIGHBOURS = 7
 SHOWN = 3
 MAX_ARTICLES = 3
+DRAFT_MAX_AGE_MS = 15 * 60 * 1000  # past this the moderator has moved on; the template stays
 
 
 def reusable(near: list[Precedent]) -> Precedent | None:
@@ -69,6 +73,7 @@ class Assessor:
         self.system = system_prompt(chunks)
 
     def assess(self, alert: dict) -> dict:
+        """Level, citations and precedents, without the LLM; `pending` when the wording is still to be drafted."""
         claim = alert["texts"][-1]
         near = self.store.search(self.embed.query(claim), NEIGHBOURS)
         voted, rules = vote(near)
@@ -77,7 +82,7 @@ class Assessor:
             voted, rules = hit.risk, list(hit.rules)
         risk = combine(alert.get("risk"), voted)
         articles = chunk_view(articles_of(rules)[:MAX_ARTICLES], self.chunks)
-        reason, source = (f'Gần giống tiền lệ đã có: "{hit.text}".', "precedent") if hit else self._explain(alert, claim, risk, articles, near)
+        reason, source = (f'Gần giống tiền lệ đã có: "{hit.text}".', "precedent") if hit else (template_reason(risk, near), "pending")
         reviewed = next((p for p in near if p.why and p.risk == risk), None)
         return {"v": 1, "alert_id": alert["alert_id"], "session_id": alert["session_id"], "risk": risk, "reason": reason,
                 "reviewed_reason": reviewed.why if reviewed else None, "reviewed_claim": reviewed.text if reviewed else None,
@@ -85,15 +90,28 @@ class Assessor:
                 "articles": articles,
                 "precedents": [{"text": p.text, "risk": p.risk, "score": round(p.score, 3), "source": p.source}
                                for p in near[:SHOWN]],
-                "emitted_ms": alert.get("emitted_ms"), "assessed_ms": int(time.time() * 1000)}
+                # what the draft is written from, so the drafter needs nothing but this message
+                "claim": claim, "aspect": alert.get("aspect"), "product": alert.get("product"),
+                "examples": [{"text": p.text, "why": p.why} for p in near if p.why and p.risk == risk][:EXAMPLES],
+                "emitted_ms": alert.get("emitted_ms"), "assessed_ms": int(time.time() * 1000), "drafted_ms": None}
 
-    def _explain(self, alert: dict, claim: str, risk: str, articles: list, near: list[Precedent]) -> tuple[str, str]:
-        cited = [f"{a['citation']}: {a['text']}" for a in articles]
+    def draft(self, assessment: dict, now_ms: int | None = None) -> dict | None:
+        """The assessment again with the LLM's sentence; None when it needs none. A stale one keeps its template."""
+        if assessment.get("source") != "pending":
+            return None
+        now_ms = now_ms or int(time.time() * 1000)
+        if now_ms - assessment["assessed_ms"] > DRAFT_MAX_AGE_MS:
+            return {**assessment, "source": "template", "drafted_ms": now_ms}
+        risk = assessment["risk"]
+        cited = [f"{a['citation']}: {a['text']}" for a in assessment["articles"]]
+        near = [Precedent(e["text"], risk, (), why=e["why"]) for e in assessment.get("examples", [])]
         try:
-            return self.llm(self.system, user_prompt(claim, alert.get("aspect") or "", alert.get("product"), risk, cited, near)), "llm"
+            reason = self.llm(self.system, user_prompt(assessment["claim"], assessment.get("aspect") or "",
+                                                       assessment.get("product"), risk, cited, near))
+            return {**assessment, "reason": reason, "source": "llm", "drafted_ms": int(time.time() * 1000)}
         except (requests.RequestException, ValueError, KeyError) as e:
             print(f"assessor: no LLM explanation: {e!r}", flush=True)
-            return template_reason(risk, near), "template"
+            return {**assessment, "source": "template", "drafted_ms": int(time.time() * 1000)}
 
     def review(self, decision: dict) -> None:
         """A moderator's decision becomes the precedent for this claim."""
@@ -124,6 +142,23 @@ def review_loop(assessor: Assessor, kafka: str) -> None:
         consumer.commit(message, asynchronous=False)
 
 
+def draft_loop(assessor: Assessor, kafka: str) -> None:
+    """Its own consumer group on lc.assessment: Kafka queues the drafts, and a restart resumes them."""
+    consumer = Consumer({"bootstrap.servers": kafka, "group.id": "lc-assessor-drafts", "enable.auto.commit": False,
+                         "auto.offset.reset": "latest", "max.poll.interval.ms": 900000})
+    consumer.subscribe(["lc.assessment"])
+    producer = Producer({"bootstrap.servers": kafka, "enable.idempotence": True})
+    while True:
+        message = consumer.poll(1.0)
+        if message is None or message.error():
+            continue
+        out = assessor.draft(json.loads(message.value()))
+        if out:
+            producer.produce("lc.assessment", key=out["session_id"], value=json.dumps(out, ensure_ascii=False).encode())
+            producer.flush(10)
+        consumer.commit(message, asynchronous=False)
+
+
 def main() -> None:
     kafka = os.environ.get("KAFKA", "kafka:9092")
     store = PrecedentStore(os.environ.get("QDRANT_URL", "http://qdrant:6333"))
@@ -131,8 +166,9 @@ def main() -> None:
     assessor = Assessor(Embedder(os.environ.get("EMBED_MODEL", "/models/embed/multilingual-e5-small")), store,
                         http_llm(os.environ.get("LLM_URL", "http://llm:8080")), {c.id: c for c in load_chunks()})
     threading.Thread(target=review_loop, args=(assessor, kafka), daemon=True).start()
+    threading.Thread(target=draft_loop, args=(assessor, kafka), daemon=True).start()
     consumer = Consumer({"bootstrap.servers": kafka, "group.id": "lc-assessor", "enable.auto.commit": False,
-                         "auto.offset.reset": "earliest", "max.poll.interval.ms": 900000})
+                         "auto.offset.reset": "earliest"})
     consumer.subscribe(["lc.alert"])
     producer = Producer({"bootstrap.servers": kafka, "enable.idempotence": True})
     print("assessor: ready", flush=True)

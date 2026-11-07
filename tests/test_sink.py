@@ -21,7 +21,11 @@ def test_topics_map_to_their_upsert():
 
 def test_an_assessment_stores_its_lists_as_json():
     sql, row = statement("lc.assessment", {"alert_id": "a", "articles": [{"id": "x"}], "precedents": []})
-    assert sql is ASSESSMENT and row["articles"].obj == [{"id": "x"}]
+    assert sql is ASSESSMENT and row["articles"].obj == [{"id": "x"}] and row["drafted_ms"] is None
+
+
+def test_a_replayed_first_assessment_does_not_erase_the_draft():
+    assert "WHERE assessments.drafted_ms IS NULL OR EXCLUDED.drafted_ms IS NOT NULL" in ASSESSMENT
 
 
 def test_an_existing_alert_keeps_the_moderators_decision():
