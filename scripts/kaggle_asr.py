@@ -30,7 +30,7 @@ KERNEL_SLUG = "liveclaim-phowhisper"
 
 def kaggle(*args: str, capture: bool = False) -> str:
     load_dotenv(".env")  # KAGGLE_API_TOKEN, inherited by the CLI process
-    cmd = ["uvx", "--from", "kaggle>=2", "kaggle", *args]
+    cmd = ["uvx", "--with", "six", "--from", "kaggle>=2", "kaggle", *args]  # the CLI imports six undeclared
     res = subprocess.run(cmd, check=True, text=True, capture_output=capture)
     return res.stdout if capture else ""
 

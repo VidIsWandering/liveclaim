@@ -30,6 +30,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from liveclaim.services.hotwords import catalog_hotwords
+
 ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 LABELING = Path("data/labeling")
 CATALOGS = Path("data/derived/catalog")
@@ -56,16 +58,11 @@ def window_starts(duration_ms: int, per_session: int, rng: random.Random) -> lis
 
 
 def hotwords_file(catalog: dict, path: Path) -> Path | None:
-    """Brand and product-line words from the catalog names, upper case, for Zipformer hotwords."""
-    words = set()
-    for p in catalog["products"]:
-        name = p.get("name") or ""
-        for part in name.replace("(", " ").replace(")", " ").split():
-            if part.isascii() and part.isalpha() and len(part) >= 4:
-                words.add(part.upper())
+    """The catalog's hotwords (`liveclaim.services.hotwords`) as a file for Zipformer."""
+    words = catalog_hotwords(catalog)
     if not words:
         return None
-    path.write_text("\n".join(sorted(words)) + "\n", encoding="utf-8")
+    path.write_text("\n".join(words) + "\n", encoding="utf-8")
     return path
 
 

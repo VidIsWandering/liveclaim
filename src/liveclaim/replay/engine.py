@@ -21,7 +21,7 @@ from pathlib import Path
 from confluent_kafka import Producer
 from confluent_kafka.admin import AdminClient, NewTopic
 
-from liveclaim.replay.timeline import TOPICS, Message, build_timeline
+from liveclaim.replay.timeline import DERIVED_TOPICS, TOPICS, Message, build_timeline
 
 PARTITIONS = 16  # up to 16 concurrent replayed sessions (docs/00-tong-quan.md)
 
@@ -29,7 +29,8 @@ PARTITIONS = 16  # up to 16 concurrent replayed sessions (docs/00-tong-quan.md)
 def ensure_topics(bootstrap: str, partitions: int = PARTITIONS) -> None:
     admin = AdminClient({"bootstrap.servers": bootstrap})
     existing = set(admin.list_topics(timeout=10).topics)
-    new = [NewTopic(t, num_partitions=partitions, replication_factor=1) for t in TOPICS if t not in existing]
+    new = [NewTopic(t, num_partitions=partitions, replication_factor=1) for t in (*TOPICS, *DERIVED_TOPICS)
+           if t not in existing]
     for topic, future in admin.create_topics(new).items() if new else []:
         future.result()
         print(f"created topic {topic}")
@@ -64,13 +65,17 @@ async def replay(sessions: list[Path], bootstrap: str, speed: float, stagger_s: 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("sessions", nargs="+", type=Path)
+    ap.add_argument("sessions", nargs="*", type=Path)
     ap.add_argument("--bootstrap", default="localhost:29092")
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--stagger", type=float, default=0.0, help="seconds between session starts")
     ap.add_argument("--from-min", type=float, default=0.0, help="start this many minutes into each session")
     ap.add_argument("--minutes", type=float, default=None, help="replay this many minutes of each session")
+    ap.add_argument("--topics-only", action="store_true", help="create the topics and exit")
     args = ap.parse_args()
+    if args.topics_only:
+        ensure_topics(args.bootstrap)
+        return
     from_ms = int(args.from_min * 60_000)
     until_ms = from_ms + int(args.minutes * 60_000) if args.minutes else None
     asyncio.run(replay(args.sessions, args.bootstrap, args.speed, args.stagger, from_ms, until_ms))
