@@ -79,18 +79,24 @@ def statement(topic: str, row: dict) -> tuple[str, dict]:
 
 
 def run() -> None:
-    consumer = Consumer({"bootstrap.servers": os.environ.get("KAFKA", "kafka:9092"), "group.id": "lc-sink",
-                         "enable.auto.commit": False, "auto.offset.reset": "earliest"})
-    consumer.subscribe(TOPICS)
+    """One connection to each side. The database comes first and the consumer is always closed: a consumer left open
+    after a failed start stays in the group holding partitions it never reads (seen 07/11 after a WSL restart,
+    when PostgreSQL came up last and 25 such consumers stalled the sink)."""
     with psycopg.connect(os.environ["DATABASE_URL"]) as db:
-        while True:
-            messages = [m for m in consumer.consume(BATCH, timeout=0.5) if not m.error()]
-            if not messages:
-                continue
-            with db.transaction(), db.cursor() as cursor:
-                for m in messages:
-                    cursor.execute(*statement(m.topic(), json.loads(m.value())))
-            consumer.commit(asynchronous=False)
+        consumer = Consumer({"bootstrap.servers": os.environ.get("KAFKA", "kafka:9092"), "group.id": "lc-sink",
+                             "enable.auto.commit": False, "auto.offset.reset": "earliest"})
+        try:
+            consumer.subscribe(TOPICS)
+            while True:
+                messages = [m for m in consumer.consume(BATCH, timeout=0.5) if not m.error()]
+                if not messages:
+                    continue
+                with db.transaction(), db.cursor() as cursor:
+                    for m in messages:
+                        cursor.execute(*statement(m.topic(), json.loads(m.value())))
+                consumer.commit(asynchronous=False)
+        finally:
+            consumer.close()
 
 
 def main() -> None:

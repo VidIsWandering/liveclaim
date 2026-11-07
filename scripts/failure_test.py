@@ -1,9 +1,10 @@
 """Failure scenarios (docs/05-danh-gia.md §4): no claim lost, none duplicated, and how long recovery takes.
 
     docker compose -f infra/docker-compose.yml -f infra/docker-compose.cluster.yml ... up -d   # three brokers, two workers
-    uv run python scripts/failure_test.py --scenarios baseline broker worker asr
+    uv run python scripts/failure_test.py --scenarios baseline broker worker asr driver
 
-Each scenario replays the same sessions; one component fails a minute in and comes back a minute later. Inference
+Each scenario replays the same sessions; one component fails a minute in and comes back a minute later (driver:
+the Spark application is killed and submitted again, resuming from its checkpoints). Inference
 is deterministic, so the claims of a run can be compared one by one with the baseline's by claim id. A claim
 missing from the run is lost; a message repeated on the topic is a duplicate, which readers absorb by upserting.
 Results go to data/benchmark/failure_<scenario>.json.
@@ -23,7 +24,10 @@ ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 STAGING = Path("data/replay/staging")
 OUT = Path("data/benchmark")
 FAULTS = {"baseline": None, "broker": ("stop", "liveclaim-kafka-2"), "worker": ("kill", "liveclaim-spark-worker-2"),
-          "asr": ("restart", "liveclaim-asr")}
+          "asr": ("restart", "liveclaim-asr"), "driver": ("crash", "liveclaim-spark-master")}
+# The application the driver scenario starts again after killing it: it resumes from its checkpoints.
+SUBMIT = ["/opt/spark/bin/spark-submit", "--master", "spark://spark-master:7077", "--conf", "spark.scheduler.mode=FAIR",
+          "--py-files", "/opt/liveclaim/apps/q0_ingest.py", "/opt/liveclaim/apps/pipeline.py"]
 
 
 def verdicts(since_ms: int, quiet_s: float = 60) -> list[dict]:
@@ -45,7 +49,8 @@ def verdicts(since_ms: int, quiet_s: float = 60) -> list[dict]:
     return rows
 
 
-def run(name: str, sessions: list[str], minutes: float, speed: float, at_s: float, outage_s: float) -> dict:
+def run(name: str, sessions: list[str], minutes: float, speed: float, at_s: float, outage_s: float,
+        queries: list[str]) -> dict:
     started = int(time.time() * 1000)
     replay = subprocess.Popen(["uv", "run", "--no-sync", "python", "-m", "liveclaim.replay.engine",
                                *[str(ARCHIVE / s) for s in sessions], "--bootstrap", BOOTSTRAP, "--speed", str(speed),
@@ -58,6 +63,11 @@ def run(name: str, sessions: list[str], minutes: float, speed: float, at_s: floa
         events["fault_ms"] = int(time.time() * 1000)
         if action == "restart":
             subprocess.run(["docker", "restart", container], check=True, capture_output=True)
+        elif action == "crash":  # the driver dies mid-batch; the batch is replayed from the checkpoint
+            subprocess.run(["docker", "exec", container, "pkill", "-9", "-f", "pipeline.py"], check=True)
+            time.sleep(outage_s)
+            subprocess.Popen(["docker", "exec", container, *SUBMIT, *queries], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
         else:
             subprocess.run(["docker", action, container], check=True, capture_output=True)
             time.sleep(outage_s)
@@ -86,11 +96,12 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=2)
     ap.add_argument("--at", type=float, default=60)
     ap.add_argument("--outage", type=float, default=60)
+    ap.add_argument("--queries", nargs="+", default=["q1", "q23"], help="what the driver scenario restarts")
     args = ap.parse_args()
     sessions = sorted(d.name for d in STAGING.iterdir() if d.is_dir())[:args.streams]
     base = None
     for name in args.scenarios:
-        r = run(name, sessions, args.minutes, args.speed, args.at, args.outage)
+        r = run(name, sessions, args.minutes, args.speed, args.at, args.outage, args.queries)
         if name == "baseline":
             base = set(r["claims"])
         elif base is None:

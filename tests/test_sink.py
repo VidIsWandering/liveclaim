@@ -35,3 +35,44 @@ def test_an_existing_alert_keeps_the_moderators_decision():
 def test_unknown_topic_is_an_error():
     with pytest.raises(ValueError):
         statement("lc.other", {})
+
+
+def test_no_consumer_is_left_open_when_a_start_fails(monkeypatch):
+    import psycopg
+
+    from liveclaim.services import sink
+
+    made = []
+
+    class FakeConsumer:
+        def __init__(self, conf):
+            self.closed = False
+            made.append(self)
+
+        def subscribe(self, topics):
+            raise OSError("broker down")
+
+        def close(self):
+            self.closed = True
+
+    def no_database(url):
+        raise psycopg.OperationalError("starting up")
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://x")
+    monkeypatch.setattr(sink, "Consumer", FakeConsumer)
+    monkeypatch.setattr(sink.psycopg, "connect", no_database)
+    with pytest.raises(psycopg.OperationalError):
+        sink.run()
+    assert made == []
+
+    class FakeDb:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(sink.psycopg, "connect", lambda url: FakeDb())
+    with pytest.raises(OSError):
+        sink.run()
+    assert len(made) == 1 and made[0].closed
