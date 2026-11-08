@@ -33,7 +33,7 @@ EVENT = T.StructType([
 def write_batch(df, batch_id: int) -> None:
     df.persist()
     (df.write.format("delta").mode("append")
-     .option("txnAppId", "feasibility-bronze").option("txnVersion", batch_id)
+     .option("txnAppId", "feasibility-bronze").option("txnVersion", batch_id)  # fixed id: see q0_ingest.py docstring
      .partitionBy("event_date").save(BRONZE))
     chats = df.where("method = 'WebcastChatMessage'").select("msg_id", "session_id", "recv_ms", "content")
     chats.createOrReplaceTempView("chat_batch")
