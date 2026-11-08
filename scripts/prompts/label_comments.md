@@ -34,6 +34,8 @@ Short repeated keywords ("0đ", "2", "m", a slogan typed by many viewers) usuall
 minigame, "comment X to get the deal", a flash sale). Read the speech before them and label by what the keyword does
 there: wanting the deal or the product is `Y_DINH_MUA`; joining a minigame or a cheer with no purchase in it is
 `KHAC`. When the speech does not tell, mark `unsure`. Do not guess meanings beyond what the text and speech support.
+"(gõ lại N lần trong 2 phút)" after a comment means viewers typed the same text N more times within 2 minutes; your
+label covers all of them, and many copies usually mean the seller asked for it.
 
 ## How to write
 
@@ -41,8 +43,8 @@ Append to `data/labeling/layer_c/proposals_<split>_<nn>.jsonl` (the task names i
 order of the input, at most 50 lines per write:
 
 ```json
-{"id": "CH04_20261014T145539Z:2347", "intent": "KHAC", "product": "NONE"}
-{"id": "CH08_20261010T140659Z:2699", "intent": "HOI_THONG_TIN", "product": "P01", "unsure": true, "why": "hỏi mã nào dưỡng trắng, người bán đang nói về P01"}
+{"id": "CH00_20260101T000000Z:12", "intent": "KHAC", "product": "NONE"}
+{"id": "CH00_20260101T000000Z:57", "intent": "HOI_THONG_TIN", "product": "P01", "unsure": true, "why": "hỏi mã nào dưỡng trắng, người bán đang nói về P01"}
 ```
 
 Then run `uv run python scripts/layer_c.py check <split> <nn>` and fix the file until it prints OK (each id exactly
@@ -51,4 +53,4 @@ once, codes from that session's catalog).
 ## Final reply
 
 A few lines: comments labeled, count per intent, count unsure, and up to five questions the guideline does not answer
-(each with one example id), so the owner can settle them.
+(each with one example id), so the owner can settle them. The ids in the examples above are made up.

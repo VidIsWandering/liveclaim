@@ -6,9 +6,12 @@
     uv run python scripts/layer_c.py serve            # labeling and review page on http://localhost:28098
     uv run python scripts/layer_c.py status
 
-`sample` takes up to 50 comments from each labeled window (evenly over its time), and with `--extra` more comments
-from the rest of the same split's sessions, evenly over time and spread over channels, so that a few busy channels do
-not make up the set. Comment ids are `<session_id>:<line of events.jsonl.gz>`, the ids the replay gives `lc.comment`,
+`sample` first collapses repeats: a comment with the same text (case, spaces and punctuation aside) within 2 minutes
+after a kept one is its copy and takes its label, since viewers answer a seller's call by typing the same keyword many
+times ("0đ" 48 times in one window) and the meaning of a keyword changes with the call. It then takes up to 50
+comments from each labeled window (evenly over its time), and with `--extra` more comments from the rest of the same
+split's sessions, evenly over time and spread over channels, so that a few busy channels do not make up the set. Each
+item lists its `copies`. Comment ids are `<session_id>:<line of events.jsonl.gz>`, the ids the replay gives `lc.comment`,
 so the streaming T5 can be scored on them. Train and dev get a proposal from Claude Haiku that the owner reviews; test
 is labeled by hand from scratch, without a proposal (docs/02-du-lieu.md §5.8). Every save on the page is appended to
 `labels.jsonl`; the last line of a comment wins.
@@ -19,6 +22,7 @@ import bisect
 import gzip
 import json
 import time
+import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -28,6 +32,7 @@ SPLIT = Path("dataset/split.json")
 CATALOGS = Path("data/derived/catalog")
 TRANSCRIPTS = Path("data/transcripts/phowhisper")
 LABELED = Path("data/labeling/main")
+PILOT = Path("data/labeling/pilot")
 WORK = Path("data/labeling/layer_c")
 ITEMS = WORK / "items.jsonl"
 LABELS = WORK / "labels.jsonl"
@@ -35,6 +40,7 @@ PAGE = Path(__file__).with_name("layer_c.html")
 CHAT = "WebcastChatMessage"
 INTENTS = ("HOI_THONG_TIN", "Y_DINH_MUA", "NGHI_NGO_PHAN_ANH", "KHAC")
 PER_WINDOW = 50
+REPEAT_MS = 120_000
 BRIEF_SIZE = 150
 PORT = 28098
 
@@ -58,6 +64,27 @@ def comments(session_id: str) -> list[dict]:
     return out
 
 
+def key(text: str) -> str:
+    """What two comments must share to be the same: letters and digits, lower case ("0d", "Od" and "0₫" are "0đ")."""
+    t = "".join(ch for ch in unicodedata.normalize("NFC", text).lower().replace("₫", "đ") if ch.isalnum())
+    return {"od": "0đ", "0d": "0đ"}.get(t, t) or text
+
+
+def collapse(cs: list[dict]) -> list[dict]:
+    """The time-ordered comments without repeats: a later one with the same key within REPEAT_MS of a kept one is
+    listed in that one's `copies`."""
+    kept, last = [], {}
+    for c in cs:
+        anchor = last.get(key(c["text"]))
+        if anchor is not None and c["t_ms"] - anchor["t_ms"] < REPEAT_MS:
+            anchor["copies"].append(c["id"])
+            continue
+        c = {**c, "copies": []}
+        last[key(c["text"])] = c
+        kept.append(c)
+    return kept
+
+
 def evenly(items: list, k: int) -> list:
     """k items spread evenly over a time-ordered list (all of them when there are no more than k)."""
     if len(items) <= k:
@@ -74,16 +101,16 @@ def sample(extra: dict[str, int]) -> None:
     for w in registry["windows"]:
         inside = [c for c in comments(w["session_id"])
                   if w["session_start_ms"] <= c["t_ms"] < w["session_start_ms"] + window_ms]
-        for c in evenly(inside, PER_WINDOW):
+        taken.update(c["id"] for c in inside)  # also the comments the cap leaves out: extra comments come from outside
+        for c in evenly(collapse(inside), PER_WINDOW):
             rows.append({**c, "split": w["split"], "channel": w["channel"], "group": w["group"],
                          "session_id": w["session_id"], "window_id": w["window_id"]})
-            taken.add(c["id"])
     for fold, target in extra.items():
         pools = {}
         for code, ch in sorted(channels.items()):
             if ch.get("split") == fold:
                 pools[code] = [c | {"session_id": sid} for sid in ch["sessions"] if (ARCHIVE / sid).exists()
-                               for c in comments(sid) if c["id"] not in taken]
+                               for c in collapse([x for x in comments(sid) if x["id"] not in taken])]
         quota = {code: 0 for code in pools}
         left = target
         while left > 0:  # water-filling: equal shares, the share of a channel short of comments goes to the rest
@@ -109,7 +136,7 @@ def sample(extra: dict[str, int]) -> None:
         part = [r for r in rows if r["split"] == fold]
         inside = sum(r["window_id"] is not None for r in part)
         print(f"{fold:5} {len(part):5} comments ({inside} in labeled windows) from "
-              f"{len({r['channel'] for r in part})} channels")
+              f"{len({r['channel'] for r in part})} channels, {sum(len(r['copies']) for r in part)} copies")
 
 
 def load_items() -> list[dict]:
@@ -157,7 +184,11 @@ def seconds(clock: str) -> int:
 
 
 def segments() -> dict[str, list]:
-    """Window id -> layer B segments [start ms, end ms, code] in session time, from the reviewed or audited labels."""
+    """Window id -> layer B segments [start ms, end ms, code] in session time, from the reviewed or audited labels
+    (and the kept pilot window, CH23, as in liveclaim.dataset.claims.load_windows)."""
+    def spans(w: dict, labels: dict) -> list:
+        return [[w["window_start_ms"] + seconds(a) * 1000, w["window_start_ms"] + seconds(b) * 1000, code]
+                for a, b, code, *_ in labels[str(w["window"])]["segments"]]
     out = {}
     for batch in sorted(LABELED.glob("[bd]*")):
         labels = batch / "audited_labels.json"
@@ -165,9 +196,14 @@ def segments() -> dict[str, list]:
             continue
         windows = json.loads((batch / "windows.json").read_text(encoding="utf-8"))
         audited = json.loads(labels.read_text(encoding="utf-8"))["windows"]
-        for w in windows:
-            out[w["window_id"]] = [[w["window_start_ms"] + seconds(a) * 1000, w["window_start_ms"] + seconds(b) * 1000,
-                                    code] for a, b, code, *_ in audited[str(w["window"])]["segments"]]
+        out.update({w["window_id"]: spans(w, audited) for w in windows})
+    registry = {(w["session_id"], w["session_start_ms"]): w["window_id"]
+                for w in json.loads(REGISTRY.read_text(encoding="utf-8"))["windows"]}
+    pilot = PILOT / "windows.json"
+    labels = json.loads((PILOT / "claude_labels.json").read_text(encoding="utf-8"))["windows"] if pilot.exists() else {}
+    for w in json.loads(pilot.read_text(encoding="utf-8")) if pilot.exists() else []:
+        if w["session_id"].startswith("CH23_") and (w["session_id"], w["window_start_ms"]) in registry:
+            out[registry[(w["session_id"], w["window_start_ms"])]] = spans(w, labels)
     return out
 
 
@@ -186,8 +222,9 @@ def brief(fold: str, n: int) -> Path:
             said = " / ".join(texts[max(0, k - 2):k])[-400:]
             seg = next((c for a, b, c in segs.get(r["window_id"], []) if a <= r["t_ms"] < b), None)
             ctx = f"ghim {pinned_at(cat, r['t_ms']) or '-'}" + (f" | đoạn {seg}" if seg else "")
+            many = f" (gõ lại {len(r['copies'])} lần trong 2 phút)" if r["copies"] else ""
             lines.append(f"[{r['id']}] {mmss(r['t_ms'])} | {ctx}\n  người bán vừa nói: \"{said}\"\n"
-                         f"  BÌNH LUẬN: \"{r['text']}\"")
+                         f"  BÌNH LUẬN: \"{r['text']}\"{many}")
         lines.append("")
     out = WORK / f"{fold}_{n:02d}.txt"
     out.write_text("\n".join(lines), encoding="utf-8")
@@ -257,7 +294,7 @@ def page_data() -> dict:
         k = bisect.bisect_right(s["ends"], r["t_ms"])
         p = props.get(r["id"]) if r["split"] != "test" else None
         rows.append({"id": r["id"], "split": r["split"], "session": r["session_id"], "time": mmss(r["t_ms"]),
-                     "text": r["text"], "said": s["texts"][max(0, k - 2):k],
+                     "text": r["text"], "copies": len(r["copies"]), "said": s["texts"][max(0, k - 2):k],
                      "pin": pinned_at(s["cat"], r["t_ms"]),
                      "segment": next((c for a, b, c in segs.get(r["window_id"], []) if a <= r["t_ms"] < b), None),
                      "proposal": p and {k2: p.get(k2) for k2 in ("intent", "product", "unsure", "why")},

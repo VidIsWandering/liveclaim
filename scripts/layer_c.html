@@ -102,7 +102,8 @@ function render() {
     div.onclick = () => focusRow(i);
     const said = r.said.length ? `người bán: "${esc(r.said.join(" / "))}"` : "chưa có lời người bán";
     const prop = r.proposal ? `<div class="prop${r.proposal.unsure ? " unsure" : ""}">Haiku: ${r.proposal.intent} · ${r.proposal.product}${r.proposal.unsure ? " · chưa chắc" : ""}${r.proposal.why ? " · " + esc(r.proposal.why) : ""}</div>` : "";
-    div.innerHTML = `<div class="time">${r.time}</div><div class="text">${esc(r.text)}</div>
+    const copies = r.copies ? ` <span class="time">×${r.copies + 1} trong 2 phút</span>` : "";
+    div.innerHTML = `<div class="time">${r.time}</div><div class="text">${esc(r.text)}${copies}</div>
       <div class="ctx">ghim ${r.pin || "-"}${r.segment ? " · đoạn " + r.segment : ""} · ${said}</div>${prop}
       <div class="controls">${data.intents.map(k => `<button type="button" data-k="${k}" class="${e.intent === k ? "on" : ""}">${NAMES[k]}</button>`).join("")}
       <select aria-label="Sản phẩm"><option>NONE</option>${products.map(([c]) => `<option${c === e.product ? " selected" : ""}>${c}</option>`).join("")}</select>
