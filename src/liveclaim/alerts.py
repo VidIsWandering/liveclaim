@@ -1,4 +1,4 @@
-"""Verdicts and alert rules of Q3 (docs/03-ai.md, "Quy tắc cảnh báo").
+"""Verdicts and alert rules of Q3 (docs/03-ai.md, "Quy tắc cảnh báo"); AUDIENCE comes from the T5 viewer signals.
 
 T2 decides the risk level and the rule engine explains it. Measured on the gold spans of the held-out
 channels (07/11/2026): T2 alone reaches macro-F1 0.80 and VI_PHAM precision 0.84, recall 0.78; the rules
@@ -15,10 +15,13 @@ import hashlib
 from liveclaim.rules.engine import RULES, match
 
 VI_PHAM, CAN_CAN_CU = "VI_PHAM", "CAN_CAN_CU"
-HIGH, MEDIUM = "HIGH", "MEDIUM"
+HIGH, MEDIUM, AUDIENCE = "HIGH", "MEDIUM", "AUDIENCE"
 REPEAT_MS = 300_000  # a seller repeats a line, in other words too: one HIGH per product and rule set in this time
 MEDIUM_WINDOW_MS = 600_000
 MEDIUM_COUNT = 3
+AUDIENCE_WINDOW_MS = 300_000
+AUDIENCE_COUNT = 5
+DOUBT = "NGHI_NGO_PHAN_ANH"
 NO_PRODUCT = (None, "NONE")
 BASIS = {rule.id: rule.basis for rule in RULES}
 
@@ -41,9 +44,28 @@ class AlertRules:
         self.recent: list[list] = state.get("recent", [])  # [end_ms, product, claim_id] of CAN_CAN_CU claims
         self.high: dict[str, int] = state.get("high", {})  # dedupe key -> end_ms of its last alert
         self.medium: dict[str, int] = state.get("medium", {})  # product -> end_ms of its last alert
+        self.doubts: list[list] = state.get("doubts", [])  # [t_ms, product, comment_id, text] of doubting comments
+        self.audience: dict[str, int] = state.get("audience", {})  # product -> t_ms of its last AUDIENCE alert
 
     def state(self) -> dict:
-        return {"recent": self.recent, "high": self.high, "medium": self.medium}
+        return {"recent": self.recent, "high": self.high, "medium": self.medium, "doubts": self.doubts,
+                "audience": self.audience}
+
+    def on_signal(self, s: dict) -> list[dict]:
+        """AUDIENCE: AUDIENCE_COUNT doubting or complaining comments on one product within AUDIENCE_WINDOW_MS."""
+        if s["intent"] != DOUBT or s["product"] in NO_PRODUCT:
+            return []
+        self.doubts = [d for d in self.doubts if d[0] >= s["t_ms"] - AUDIENCE_WINDOW_MS]
+        self.doubts.append([s["t_ms"], s["product"], s["comment_id"], s["text"]])
+        same = [d for d in self.doubts if d[1] == s["product"]]
+        last = self.audience.get(s["product"], -AUDIENCE_WINDOW_MS - 1)
+        if len(same) < AUDIENCE_COUNT or s["t_ms"] - last <= AUDIENCE_WINDOW_MS:
+            return []
+        self.audience[s["product"]] = s["t_ms"]
+        return [{"v": 1, "alert_id": alert_id(AUDIENCE, *[d[2] for d in same[:AUDIENCE_COUNT]]), "kind": AUDIENCE,
+                 "session_id": s["session_id"], "product": s["product"], "risk": None, "aspect": None,
+                 "claim_ids": [d[2] for d in same], "texts": [d[3] for d in same], "rules": [], "basis": [],
+                 "utterance_id": None, "start_ms": same[0][0], "end_ms": s["t_ms"], "emitted_ms": s["emitted_ms"]}]
 
     def on_claim(self, v: dict) -> list[dict]:
         if v["risk"] == VI_PHAM:

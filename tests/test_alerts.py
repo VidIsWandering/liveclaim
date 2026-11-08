@@ -76,3 +76,29 @@ def test_alert_ids_do_not_change_on_replay():
     a = AlertRules().on_claim(claim(1, "VI_PHAM", 10_000))
     b = AlertRules().on_claim(claim(1, "VI_PHAM", 10_000))
     assert a[0]["alert_id"] == b[0]["alert_id"]
+
+
+def signal(i, t_ms, intent="NGHI_NGO_PHAN_ANH", product="P01"):
+    return {"comment_id": f"s:{i}", "session_id": "s", "t_ms": t_ms, "text": f"hàng fake {i}", "intent": intent,
+            "product": product, "emitted_ms": 5}
+
+
+def test_audience_needs_five_doubts_on_one_product_in_five_minutes():
+    a = AlertRules()
+    assert [a.on_signal(signal(i, i * 10_000)) for i in range(4)] == [[], [], [], []]
+    assert a.on_signal(signal(9, 50_000, product="P02")) == []
+    out = a.on_signal(signal(4, 60_000))
+    assert len(out) == 1 and out[0]["kind"] == "AUDIENCE" and out[0]["claim_ids"] == [f"s:{i}" for i in range(5)]
+    assert a.on_signal(signal(5, 70_000)) == []  # once per product in the window
+
+
+def test_audience_ignores_other_intents_no_product_and_old_comments():
+    a = AlertRules()
+    for i in range(5):
+        assert a.on_signal(signal(i, i, intent="HOI_THONG_TIN")) == []
+        assert a.on_signal(signal(10 + i, i, product="NONE")) == []
+    for i in range(4):
+        a.on_signal(signal(20 + i, i))
+    assert a.on_signal(signal(30, 400_000)) == []  # the first four left the window
+    b = AlertRules(json.loads(json.dumps(a.state())))
+    assert b.doubts == a.doubts

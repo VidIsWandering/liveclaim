@@ -18,7 +18,7 @@ import psycopg
 from confluent_kafka import Consumer
 from psycopg.types.json import Jsonb
 
-TOPICS = ["lc.session", "lc.keyframe", "lc.verdict", "lc.alert", "lc.assessment"]
+TOPICS = ["lc.session", "lc.keyframe", "lc.verdict", "lc.signal", "lc.alert", "lc.assessment"]
 BATCH = 200
 
 SESSION = """
@@ -41,6 +41,25 @@ ON CONFLICT (claim_id) DO UPDATE SET risk = EXCLUDED.risk, risk_score = EXCLUDED
     product = EXCLUDED.product, product_score = EXCLUDED.product_score, pinned = EXCLUDED.pinned,
     rules = EXCLUDED.rules, basis = EXCLUDED.basis, emitted_ms = EXCLUDED.emitted_ms,
     transcribed_ms = EXCLUDED.transcribed_ms, claimed_ms = EXCLUDED.claimed_ms, judged_ms = EXCLUDED.judged_ms
+"""
+SIGNALS_TABLE = """
+CREATE TABLE IF NOT EXISTS signals (
+    comment_id  text PRIMARY KEY,
+    session_id  text NOT NULL,
+    t_ms        bigint NOT NULL,
+    text        text,
+    intent      text NOT NULL,
+    product     text,
+    emitted_ms  bigint,
+    signaled_ms bigint
+);
+CREATE INDEX IF NOT EXISTS signals_session ON signals (session_id, t_ms)
+"""  # also in infra/postgres/init.sql; created here too, since init.sql only runs on an empty volume
+SIGNAL = """
+INSERT INTO signals (comment_id, session_id, t_ms, text, intent, product, emitted_ms, signaled_ms)
+VALUES (%(comment_id)s, %(session_id)s, %(t_ms)s, %(text)s, %(intent)s, %(product)s, %(emitted_ms)s, %(signaled_ms)s)
+ON CONFLICT (comment_id) DO UPDATE SET intent = EXCLUDED.intent, product = EXCLUDED.product,
+    emitted_ms = EXCLUDED.emitted_ms, signaled_ms = EXCLUDED.signaled_ms
 """
 ALERT = """
 INSERT INTO alerts (alert_id, kind, session_id, product, risk, claim_ids, texts, rules, basis, utterance_id, start_ms,
@@ -70,6 +89,8 @@ def statement(topic: str, row: dict) -> tuple[str, dict]:
         return KEYFRAME, row
     if topic == "lc.verdict":
         return VERDICT, row
+    if topic == "lc.signal":
+        return SIGNAL, row
     if topic == "lc.alert":
         return ALERT, row
     if topic == "lc.assessment":
@@ -83,6 +104,8 @@ def run() -> None:
     after a failed start stays in the group holding partitions it never reads (seen 07/11 after a WSL restart,
     when PostgreSQL came up last and 25 such consumers stalled the sink)."""
     with psycopg.connect(os.environ["DATABASE_URL"]) as db:
+        db.execute(SIGNALS_TABLE)
+        db.commit()
         consumer = Consumer({"bootstrap.servers": os.environ.get("KAFKA", "kafka:9092"), "group.id": "lc-sink",
                              "enable.auto.commit": False, "auto.offset.reset": "earliest"})
         try:

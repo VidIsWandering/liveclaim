@@ -48,6 +48,7 @@ SHOWN = 3
 MAX_ARTICLES = 3
 DRAFT_MAX_AGE_MS = 15 * 60 * 1000  # past this the moderator has moved on; the template stays
 
+ASSESSED = ("HIGH", "MEDIUM")
 
 def reusable(near: list[Precedent]) -> Precedent | None:
     """A precedent close enough to reuse; a moderator's decision comes first."""
@@ -176,9 +177,11 @@ def main() -> None:
         message = consumer.poll(1.0)
         if message is None or message.error():
             continue
-        out = assessor.assess(json.loads(message.value()))
-        producer.produce("lc.assessment", key=out["session_id"], value=json.dumps(out, ensure_ascii=False).encode())
-        producer.flush(10)
+        alert = json.loads(message.value())
+        if alert.get("kind") in ASSESSED:  # AUDIENCE alerts are viewers' comments: no claim, no legal basis
+            out = assessor.assess(alert)
+            producer.produce("lc.assessment", key=out["session_id"], value=json.dumps(out, ensure_ascii=False).encode())
+            producer.flush(10)
         consumer.commit(message, asynchronous=False)
 
 

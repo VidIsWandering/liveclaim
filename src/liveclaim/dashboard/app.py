@@ -29,7 +29,13 @@ RISK_ORDER = ["VI_PHAM", "CAN_CAN_CU", "KHONG_RUI_RO"]
 RISK_LABEL = {"VI_PHAM": "Violation", "CAN_CAN_CU": "Needs evidence", "KHONG_RUI_RO": "No risk"}
 RISK_COLOR = {"Violation": "#d03b3b", "Needs evidence": "#fab219", "No risk": "#8b8b84"}
 RISK_SHAPE = {"Violation": "diamond", "Needs evidence": "triangle-up", "No risk": "circle"}
-KIND_BADGE = {"HIGH": ":red-badge[:material/report: HIGH]", "MEDIUM": ":orange-badge[:material/warning: MEDIUM]"}
+KIND_BADGE = {"HIGH": ":red-badge[:material/report: HIGH]", "MEDIUM": ":orange-badge[:material/warning: MEDIUM]",
+              "AUDIENCE": ":violet-badge[:material/forum: AUDIENCE]"}
+KINDS = list(KIND_BADGE)
+# Viewer intents (T5) in a fixed order, each with a label; the chart has a legend and a tooltip.
+INTENT_LABEL = {"HOI_THONG_TIN": "Asks", "Y_DINH_MUA": "Wants to buy", "NGHI_NGO_PHAN_ANH": "Doubts or complains",
+                "KHAC": "Other"}
+INTENT_COLOR = {"Asks": "#4a7fc1", "Wants to buy": "#3a9a6b", "Doubts or complains": "#c4553a", "Other": "#9a9a92"}
 
 
 @st.cache_resource
@@ -88,12 +94,15 @@ def alert_card(a: pd.Series, channels: dict[str, str]) -> None:
         with text:
             st.markdown(f"{KIND_BADGE.get(a.kind, a.kind)} **{channels.get(a.session_id, a.session_id)}** "
                         f"at {clock(a.end_ms)}, {product_label(a.session_id, a['product'])}")
+            if a.kind == "AUDIENCE":
+                st.caption(f"{len(a.texts)} viewers doubt or complain about this product within 5 minutes:")
             for claim in a.texts[-5:]:
                 st.markdown(f"> {claim}")
-            assessment(a)
+            if a.kind != "AUDIENCE":
+                assessment(a)
             if a.rules:
                 st.caption("Rule cues in the text: " + ", ".join(a.rules))
-            audio = hdfs_bytes(f"{RAW}/{a.session_id}/audio/{a.utterance_id}.flac")
+            audio = hdfs_bytes(f"{RAW}/{a.session_id}/audio/{a.utterance_id}.flac") if a.utterance_id else None
             if audio:
                 st.audio(audio, format="audio/flac")
             if a.status == "open":
@@ -138,6 +147,8 @@ def assessment(a: pd.Series) -> None:
 def decide(a: pd.Series, status: str) -> None:
     """The decision closes the alert and becomes a precedent: a dismissed claim counts as no risk."""
     execute("UPDATE alerts SET status = %s, reviewed_at = now() WHERE alert_id = %s", (status, a.alert_id))
+    if a.kind == "AUDIENCE":  # viewers' comments are no claim: they never become a precedent
+        st.rerun()
     risk = (a.assessed_risk if not pd.isna(a.assessed_risk) else a.risk) if status == "confirmed" else "KHONG_RUI_RO"
     decision = {"alert_id": a.alert_id, "texts": list(a.texts), "risk": risk, "rules": list(a.rules), "status": status}
     producer().produce("lc.review", key=a.session_id, value=json.dumps(decision, ensure_ascii=False).encode())
@@ -151,7 +162,7 @@ def page_alerts() -> None:
     channels = dict(query("SELECT session_id, channel_code FROM sessions").itertuples(index=False))
     left, right = st.columns(2)
     status = left.segmented_control("Status", ["open", "confirmed", "dismissed"], default="open")
-    kinds = right.multiselect("Kind", ["HIGH", "MEDIUM"], default=["HIGH", "MEDIUM"])
+    kinds = right.multiselect("Kind", KINDS, default=KINDS)
     alerts = query("""SELECT a.*, s.risk AS assessed_risk, s.reason, s.source AS assessed_source, s.articles, s.precedents,
                              s.t2_risk, s.vote_risk, s.agree, s.reviewed_reason, s.reviewed_claim
                       FROM alerts a LEFT JOIN assessments s USING (alert_id)
@@ -194,6 +205,7 @@ def page_timeline() -> None:
                       WHERE session_id = %s ORDER BY start_ms""", (session,))
     if claims.empty:
         st.write("No claims in this session yet.")
+        viewer_signals(session)
         return
     claims["minute"] = claims.start_ms / 60000
     claims["level"] = claims.risk.map(RISK_LABEL)
@@ -215,6 +227,35 @@ def page_timeline() -> None:
     st.caption(" · ".join(f"{c}: {names.get(c, c)[:40]}" for c in sorted(claims["product"].unique()) if c != "NONE"))
     table = claims[["time", "product", "level", "aspect", "text"]].assign(rules=claims.rules.map(", ".join))
     st.dataframe(table, hide_index=True, width="stretch")
+    viewer_signals(session)
+
+
+def viewer_signals(session: str) -> None:
+    """T5: what viewers say about each product, per minute of the session."""
+    signals = query("SELECT t_ms, product, intent, text FROM signals WHERE session_id = %s ORDER BY t_ms", (session,))
+    st.subheader("Viewer signals")
+    if signals.empty:
+        st.write("No comments in this session yet.")
+        return
+    signals["minute"] = (signals.t_ms // 60000).astype(int)
+    signals["intent"] = signals.intent.map(INTENT_LABEL)
+    signals["product"] = signals["product"].fillna("NONE")
+    order = list(INTENT_COLOR)
+    signals["intent_rank"] = signals.intent.map({k: i for i, k in enumerate(order)})
+    bars = alt.Chart(signals).mark_bar(cornerRadiusTopLeft=2, cornerRadiusTopRight=2).encode(
+        x=alt.X("minute:O", title="Session minute", axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+        y=alt.Y("count():Q", title="Comments", axis=alt.Axis(grid=True, gridOpacity=0.3)),
+        color=alt.Color("intent:N", title="Intent", sort=order,
+                        scale=alt.Scale(domain=order, range=[INTENT_COLOR[k] for k in order])),
+        order=alt.Order("intent_rank:Q"),
+        tooltip=[alt.Tooltip("minute:O", title="Minute"), alt.Tooltip("intent:N", title="Intent"),
+                 alt.Tooltip("count():Q", title="Comments")])
+    st.altair_chart(bars.properties(height=220), width="stretch")
+    per_product = (signals.pivot_table(index="product", columns="intent", values="t_ms", aggfunc="count", fill_value=0)
+                   .reindex(columns=order, fill_value=0))
+    names = product_names(session)
+    per_product.index = [f"{c}: {names.get(c, c)[:40]}" if c != "NONE" else "No product" for c in per_product.index]
+    st.dataframe(per_product, width="stretch")
 
 
 STAGES = {"ASR (emitted to transcript)": "transcribed_ms", "Claim (emitted to claim)": "claimed_ms",

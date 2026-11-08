@@ -69,6 +69,12 @@ def test_no_consumer_is_left_open_when_a_start_fails(monkeypatch):
         def __enter__(self):
             return self
 
+        def execute(self, sql):
+            pass
+
+        def commit(self):
+            pass
+
         def __exit__(self, *exc):
             return False
 
@@ -76,3 +82,9 @@ def test_no_consumer_is_left_open_when_a_start_fails(monkeypatch):
     with pytest.raises(OSError):
         sink.run()
     assert len(made) == 1 and made[0].closed
+
+
+def test_a_signal_is_upserted_by_comment_id():
+    from liveclaim.services.sink import SIGNAL, TOPICS
+    assert statement("lc.signal", {"comment_id": "s:1"})[0] is SIGNAL and "lc.signal" in TOPICS
+    assert "ON CONFLICT (comment_id)" in SIGNAL

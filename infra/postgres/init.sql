@@ -78,3 +78,16 @@ CREATE TABLE keyframes (
     image_path text NOT NULL,
     PRIMARY KEY (session_id, t_ms)
 );
+
+-- T5 viewer signals: one row per comment (comment text, never the author).
+CREATE TABLE signals (
+    comment_id  text PRIMARY KEY,
+    session_id  text NOT NULL,
+    t_ms        bigint NOT NULL,
+    text        text,
+    intent      text NOT NULL,
+    product     text,
+    emitted_ms  bigint,
+    signaled_ms bigint
+);
+CREATE INDEX signals_session ON signals (session_id, t_ms);
