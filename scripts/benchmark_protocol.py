@@ -10,7 +10,9 @@ the same command picks up where it stopped; a run that cannot end before the dea
 stack is stopped, so the machine is free when the user needs it.
 
 Per run it also keeps the micro-batch progress of every query (`progress_<label>_<N>.jsonl`) and, with the LLM,
-the legal-basis and draft latency from PostgreSQL (`<label>_<N>_assessments.json`).
+the legal-basis and draft latency from PostgreSQL (`<label>_<N>_assessments.json`). With DRAFT_MODE=on_demand (the
+assessor's default since 10/11) the LLM runs have simulated moderators asking for drafts (`--llm-moderators`), and
+the draft latency counts from the request.
 """
 
 import argparse
@@ -64,7 +66,7 @@ def reset() -> None:
     sh("docker", "start", "liveclaim-assessor")
 
 
-def run(label: str, n: int, minutes: float, warmup: float) -> None:
+def run(label: str, n: int, minutes: float, warmup: float, moderators: int = 0) -> None:
     reset()
     time.sleep(10)
     sh("docker", "exec", "liveclaim-spark-master", "rm", "-f", "/tmp/progress.jsonl")
@@ -77,7 +79,7 @@ def run(label: str, n: int, minutes: float, warmup: float) -> None:
     sh("docker", "exec", "liveclaim-spark-master", "rm", "-f", "/tmp/progress.jsonl")
     started = int(time.time() * 1000)
     done = sh("uv", "run", "--no-sync", "python", "scripts/benchmark.py", "--streams", str(n), "--minutes",
-              str(minutes), "--warmup", str(warmup), "--label", label)
+              str(minutes), "--warmup", str(warmup), "--label", label, "--moderators", str(moderators))
     log((done.stdout.strip().splitlines() or [done.stderr.strip()[-300:]])[-1])
     sh("docker", "cp", "liveclaim-spark-master:/tmp/progress.jsonl", str(OUT / f"progress_{label}_{n}.jsonl"))
     if "llm" in label:
@@ -86,11 +88,12 @@ def run(label: str, n: int, minutes: float, warmup: float) -> None:
                 break
             time.sleep(10)
     floor = started + int(warmup * 60_000)
-    rows = psql(f"SELECT source, assessed_ms - emitted_ms, drafted_ms - emitted_ms FROM assessments "
-                f"WHERE emitted_ms >= {floor}")
+    rows = psql(f"SELECT source, assessed_ms - emitted_ms, drafted_ms - emitted_ms, drafted_ms - requested_ms "
+                f"FROM assessments WHERE emitted_ms >= {floor}")
     (OUT / f"{label}_{n}_assessments.json").write_text(json.dumps(
-        [{"source": s, "legal_basis_ms": int(a) if a else None, "draft_ms": int(d) if d else None}
-         for s, a, d in (line.split("|") for line in rows.splitlines() if line)]), encoding="utf-8")
+        [{"source": s, "legal_basis_ms": int(a) if a else None, "draft_ms": int(d) if d else None,
+          "draft_after_request_ms": int(r) if r else None}
+         for s, a, d, r in (line.split("|") for line in rows.splitlines() if line)]), encoding="utf-8")
 
 
 def main() -> None:
@@ -100,6 +103,8 @@ def main() -> None:
     ap.add_argument("--streams", nargs="+", type=int, default=[1, 2, 4, 8, 16])
     ap.add_argument("--reps", type=int, default=2)
     ap.add_argument("--llm-streams", nargs="*", type=int, default=[8])
+    ap.add_argument("--llm-label", default="protocol_llm_r1")
+    ap.add_argument("--llm-moderators", type=int, default=1, help="0 for DRAFT_MODE=all")
     ap.add_argument("--minutes", type=float, default=35)
     ap.add_argument("--warmup", type=float, default=5)
     args = ap.parse_args()
@@ -110,7 +115,7 @@ def main() -> None:
     deadline = at(args.deadline)
     log(f"deadline {deadline:%d/%m %H:%M}")
     plan = [(f"protocol_r{r}", n) for r in range(1, args.reps + 1) for n in args.streams]
-    plan += [("protocol_llm_r1", n) for n in args.llm_streams]
+    plan += [(args.llm_label, n) for n in args.llm_streams]
     sh("docker", "stop", "liveclaim-llm", "liveclaim-claims")
     sh(*COMPOSE, "up", "-d")
     time.sleep(60)
@@ -127,7 +132,7 @@ def main() -> None:
             time.sleep(60)
             llm_up = True
         log(f"{label} N={n} starting")
-        run(label, n, args.minutes, args.warmup)
+        run(label, n, args.minutes, args.warmup, args.llm_moderators if "llm" in label else 0)
     sh("docker", "exec", "liveclaim-spark-master", "pkill", "-f", "pipeline.py")
     sh(*COMPOSE, "--profile", "llm", "stop")
     log("stack stopped")

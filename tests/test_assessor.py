@@ -124,3 +124,33 @@ def test_a_review_writes_moderator_precedents():
     assessor, store = make([])
     assessor.review({"texts": ["a", "b"], "risk": "KHONG_RUI_RO", "rules": [], "aspect": "GIA"})
     assert [p["source"] for p in store.written] == ["moderator", "moderator"]
+
+
+def test_on_demand_the_assessment_waits_for_a_request():
+    calls = []
+    near = [Precedent("x", "VI_PHAM", ("R01",), 0.8, why="Nói như thuốc.")]
+    assessor = Assessor(FakeEmbed(), FakeStore(near), lambda system, user: calls.append(user) or "câu nháp", CHUNKS,
+                        on_demand=True)
+    first = assessor.assess(ALERT)
+    assessor.remember(first)
+    assert first["source"] == "on_request" and calls == []
+    late = first["assessed_ms"] + DRAFT_MAX_AGE_MS + 5000  # opened long after the alert: counts from the request
+    out = assessor.on_request({"alert_id": "a", "requested_ms": late - 1000}, now_ms=late)
+    assert out["source"] == "llm" and out["reason"] == "câu nháp" and out["requested_ms"] == late - 1000
+    assert len(calls) == 1
+
+
+def test_after_a_restart_the_request_carries_the_alert():
+    assessor = Assessor(FakeEmbed(), FakeStore([Precedent("x", "VI_PHAM", ("R01",), 0.8)]), good_llm, CHUNKS,
+                        on_demand=True)
+    assert assessor.on_request({"alert_id": "a", "requested_ms": 1}) is None
+    out = assessor.on_request({"alert_id": "a", "requested_ms": 10**13, "alert": ALERT}, now_ms=10**13)
+    assert out["source"] == "llm" and out["alert_id"] == "a"
+
+
+def test_a_worded_precedent_needs_no_request():
+    assessor = Assessor(FakeEmbed(), FakeStore([Precedent("trị mụn", "VI_PHAM", ("R01",), CACHE_SCORE + 0.01)]),
+                        broken_llm, CHUNKS, on_demand=True)
+    first = assessor.assess(ALERT)
+    assessor.remember(first)
+    assert first["source"] == "precedent" and assessor.on_request({"alert_id": "a", "requested_ms": 1}) is None

@@ -32,7 +32,7 @@ ROOM_EVERY_MS = 10_000
 TOPICS = ("lc.session", "lc.utterance", "lc.keyframe", "lc.comment", "lc.shopping", "lc.room")
 # Written by the Spark queries, the assessor and the dashboard.
 DERIVED_TOPICS = ("lc.transcript", "lc.claim", "lc.verdict", "lc.signal", "lc.alert", "lc.assessment", "lc.review",
-                  "lc.vision_request", "lc.vision")
+                  "lc.vision_request", "lc.vision", "lc.draft_request")
 
 
 @dataclass(frozen=True)

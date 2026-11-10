@@ -185,6 +185,8 @@ services:
       QDRANT_URL: http://qdrant:6333
       LLM_URL: http://llm:8080
       EMBED_MODEL: /models/embed/multilingual-e5-small
+      # on_demand: the LLM drafts when a moderator asks (lc.draft_request); all: for every alert (before 10/11)
+      DRAFT_MODE: ${DRAFT_MODE:-on_demand}
     volumes: ["../models/embed:/models/embed:ro"]
     depends_on: [qdrant]
     restart: unless-stopped

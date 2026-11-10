@@ -61,9 +61,10 @@ VALUES (%(comment_id)s, %(session_id)s, %(t_ms)s, %(text)s, %(intent)s, %(produc
 ON CONFLICT (comment_id) DO UPDATE SET intent = EXCLUDED.intent, product = EXCLUDED.product,
     emitted_ms = EXCLUDED.emitted_ms, signaled_ms = EXCLUDED.signaled_ms
 """
-VISION_COLUMNS = """
+NEW_COLUMNS = """
 ALTER TABLE claims ADD COLUMN IF NOT EXISTS vision text;
-ALTER TABLE alerts ADD COLUMN IF NOT EXISTS vision text
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS vision text;
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS requested_ms bigint
 """  # in init.sql too
 VISION = """
 WITH c AS (UPDATE claims SET vision = %(product)s
@@ -80,13 +81,14 @@ ON CONFLICT (alert_id) DO NOTHING
 """
 ASSESSMENT = """
 INSERT INTO assessments (alert_id, risk, reason, reviewed_reason, reviewed_claim, source, t2_risk, vote_risk, agree, articles,
-    precedents, emitted_ms, assessed_ms, drafted_ms)
+    precedents, emitted_ms, assessed_ms, drafted_ms, requested_ms)
 VALUES (%(alert_id)s, %(risk)s, %(reason)s, %(reviewed_reason)s, %(reviewed_claim)s, %(source)s, %(t2_risk)s, %(vote_risk)s,
-    %(agree)s, %(articles)s, %(precedents)s, %(emitted_ms)s, %(assessed_ms)s, %(drafted_ms)s)
+    %(agree)s, %(articles)s, %(precedents)s, %(emitted_ms)s, %(assessed_ms)s, %(drafted_ms)s, %(requested_ms)s)
 ON CONFLICT (alert_id) DO UPDATE SET risk = EXCLUDED.risk, reason = EXCLUDED.reason, reviewed_reason = EXCLUDED.reviewed_reason,
     reviewed_claim = EXCLUDED.reviewed_claim, source = EXCLUDED.source, t2_risk = EXCLUDED.t2_risk,
     vote_risk = EXCLUDED.vote_risk, agree = EXCLUDED.agree, articles = EXCLUDED.articles, precedents = EXCLUDED.precedents,
-    assessed_ms = EXCLUDED.assessed_ms, drafted_ms = EXCLUDED.drafted_ms
+    assessed_ms = EXCLUDED.assessed_ms, drafted_ms = EXCLUDED.drafted_ms,
+    requested_ms = COALESCE(EXCLUDED.requested_ms, assessments.requested_ms)
 WHERE assessments.drafted_ms IS NULL OR EXCLUDED.drafted_ms IS NOT NULL  -- a replayed first message keeps the draft
 """
 
@@ -106,7 +108,7 @@ def statement(topic: str, row: dict) -> tuple[str, dict]:
     if topic == "lc.vision":
         return VISION, row
     if topic == "lc.assessment":
-        return ASSESSMENT, {"drafted_ms": None, **row, "articles": Jsonb(row["articles"]),
+        return ASSESSMENT, {"drafted_ms": None, "requested_ms": None, **row, "articles": Jsonb(row["articles"]),
                             "precedents": Jsonb(row["precedents"])}
     raise ValueError(topic)
 
@@ -117,7 +119,7 @@ def run() -> None:
     when PostgreSQL came up last and 25 such consumers stalled the sink)."""
     with psycopg.connect(os.environ["DATABASE_URL"]) as db:
         db.execute(SIGNALS_TABLE)
-        db.execute(VISION_COLUMNS)
+        db.execute(NEW_COLUMNS)
         db.commit()
         consumer = Consumer({"bootstrap.servers": os.environ.get("KAFKA", "kafka:9092"), "group.id": "lc-sink",
                              "enable.auto.commit": False, "auto.offset.reset": "earliest"})

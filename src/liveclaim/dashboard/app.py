@@ -134,6 +134,9 @@ def assessment(a: pd.Series) -> None:
         st.markdown(f"Reviewed reason for a close claim, *{a.reviewed_claim}*: {a.reviewed_reason}")
     if a.assessed_source == "pending":
         st.caption(":material/edit_note: AI draft of the reason is being written.")
+    elif a.assessed_source == "on_request":
+        if st.button("Draft a reason with AI (about 30 s)", key=f"r{a.alert_id}", icon=":material/edit_note:"):
+            request_draft(a.alert_id)
     elif a.assessed_source != "precedent":
         st.caption(f"AI draft, not reviewed: {a.reason}")
     if a.articles:
@@ -145,6 +148,21 @@ def assessment(a: pd.Series) -> None:
         with st.expander("Similar reviewed claims"):
             for p in a.precedents:
                 st.markdown(f"{RISK_LABEL.get(p['risk'], p['risk'])} · similarity {p['score']:.2f} · {p['source']}: {p['text']}")
+
+
+def request_draft(alert_id: str) -> None:
+    """The LLM writes the sentence only when a moderator asks (DRAFT_MODE=on_demand)."""
+    from liveclaim.services.drafts import ALERT_JSON, MARK_REQUESTED, draft_request
+
+    rows = query(f"SELECT {ALERT_JSON}::text AS alert FROM alerts a WHERE a.alert_id = %s", (alert_id,))
+    if rows.empty:
+        return
+    now = int(time.time() * 1000)
+    request = draft_request(json.loads(rows.alert[0]), now)
+    producer().produce("lc.draft_request", key=request["session_id"], value=json.dumps(request, ensure_ascii=False).encode())
+    producer().flush(5)
+    execute(MARK_REQUESTED, (now, alert_id))
+    st.rerun()
 
 
 def decide(a: pd.Series, status: str) -> None:
@@ -284,6 +302,10 @@ def page_system() -> None:
                  percentile_cont(0.5) WITHIN GROUP (ORDER BY (drafted_ms - emitted_ms) / 1000.0),
                  percentile_cont(0.95) WITHIN GROUP (ORDER BY (drafted_ms - emitted_ms) / 1000.0),
                  MAX((drafted_ms - emitted_ms) / 1000.0) FROM assessments WHERE source = 'llm'""")
+    parts.append("""SELECT 'AI draft (asked to drafted reason)', COUNT(requested_ms),
+                 percentile_cont(0.5) WITHIN GROUP (ORDER BY (drafted_ms - requested_ms) / 1000.0),
+                 percentile_cont(0.95) WITHIN GROUP (ORDER BY (drafted_ms - requested_ms) / 1000.0),
+                 MAX((drafted_ms - requested_ms) / 1000.0) FROM assessments WHERE source = 'llm' AND requested_ms IS NOT NULL""")
     latency = query(" UNION ALL ".join(parts))
     tiles = st.columns(3)
     claim = latency[latency.stage.str.startswith("Claim")].iloc[0]

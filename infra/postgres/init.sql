@@ -63,7 +63,8 @@ CREATE TABLE assessments (
     reason      text,  -- unreviewed draft
     reviewed_reason text,  -- the reviewed reason of the closest claim of the same level
     reviewed_claim  text,
-    source      text,  -- how the explanation was made: precedent, pending (LLM draft queued), llm, template
+    source      text,  -- how the explanation was made: precedent, on_request (no draft asked yet), pending (LLM draft
+                       -- queued), llm, template
     t2_risk     text,
     vote_risk   text,
     agree       boolean,
@@ -71,7 +72,8 @@ CREATE TABLE assessments (
     precedents  jsonb NOT NULL DEFAULT '[]',
     emitted_ms  bigint,
     assessed_ms bigint,  -- level, articles and precedents sent
-    drafted_ms  bigint   -- the LLM's sentence (or the template) sent
+    drafted_ms  bigint,  -- the LLM's sentence (or the template) sent
+    requested_ms bigint  -- a moderator asked for the sentence (DRAFT_MODE=on_demand)
 );
 
 CREATE TABLE keyframes (
