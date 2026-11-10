@@ -96,15 +96,20 @@ def val_channels(split: dict, labeled: set[str]) -> set[str]:
     return picked
 
 
-def load_windows(labels_root: Path = LABELS) -> list[tuple[dict, dict]]:
-    """(window, labels) of every reviewed batch, plus the kept pilot window (CH23)."""
+def load_windows(labels_root: Path = LABELS, pattern: str = "b*", reviewed: bool = True) -> list[tuple[dict, dict]]:
+    """(window, labels) of every reviewed train batch, plus the kept pilot window (CH23).
+
+    `pattern="d*"` reads the dev batches instead; `reviewed=False` also takes batches the owner has not reviewed
+    yet (their audited labels), for provisional numbers only."""
     pairs = []
-    for batch in sorted((labels_root / "main").glob("b*")):
-        if not (batch / "review_user.txt").exists():
+    for batch in sorted((labels_root / "main").glob(pattern)):
+        if not (batch / "audited_labels.json").exists() or (reviewed and not (batch / "review_user.txt").exists()):
             continue
         windows = json.loads((batch / "windows.json").read_text(encoding="utf-8"))
         audited = json.loads((batch / "audited_labels.json").read_text(encoding="utf-8"))
         pairs += [(w, audited["windows"][str(w["window"])]) for w in windows]
+    if pattern != "b*":
+        return pairs
     pilot = labels_root / "pilot"
     windows = json.loads((pilot / "windows.json").read_text(encoding="utf-8"))
     labels = json.loads((pilot / "claude_labels.json").read_text(encoding="utf-8"))

@@ -89,11 +89,15 @@ class ClaimExtractor:
 
     def extract(self, utterances: list[tuple[str, list[str]]]) -> list[list[Claim]]:
         """Claims of each (text, previous utterance texts), in input order."""
+        return [self._claims(*out) if out else [] for out in self.outputs(utterances)]
+
+    def outputs(self, utterances: list[tuple[str, list[str]]]) -> list[tuple | None]:
+        """Per utterance (words, first-subword positions, tag logits, risk logits), None for an empty one."""
         words = [words_of(text) for text, _ in utterances]
         encoded = [self.encode(w, [words_of(c) for c in ctx]) if w else ([], [])
                    for w, (_, ctx) in zip(words, utterances, strict=True)]
         keep = [i for i, w in enumerate(words) if w]
-        out: list[list[Claim]] = [[] for _ in utterances]
+        out: list[tuple | None] = [None for _ in utterances]
         if not keep:
             return out
         width = max(len(encoded[i][0]) for i in keep)
@@ -105,21 +109,27 @@ class ClaimExtractor:
             mask[row, :n] = 1
         tag_logits, risk_logits = self.session.run(None, {"input_ids": ids, "attention_mask": mask})
         for row, i in enumerate(keep):
-            out[i] = self._claims(words[i], encoded[i][1], tag_logits[row], risk_logits[row])
+            out[i] = (words[i], encoded[i][1], tag_logits[row], risk_logits[row])
         return out
+
+    def span_risk(self, positions: list[int], risk_logits: np.ndarray, start: int, end: int) -> tuple[str, float]:
+        """Risk of words [start, end): the head's mean over the span's first subwords, as in training."""
+        kept = [p for p in positions[start:end] if p >= 0]
+        if not kept:
+            return self.risks[0], 0.0
+        mean = risk_logits[kept].mean(0)
+        probs = np.exp(mean - mean.max())
+        probs /= probs.sum()
+        best = int(probs.argmax())
+        return self.risks[best], round(float(probs[best]), 4)
 
     def _claims(self, words: list[str], positions: list[int], tag_logits: np.ndarray,
                 risk_logits: np.ndarray) -> list[Claim]:
         tags = [self.tags[int(tag_logits[p].argmax())] if p >= 0 else "O" for p in positions]
         claims = []
         for start, end, aspect in merge_spans(decode_tags(tags), self.merge_gap, self.min_words):
-            kept = [p for p in positions[start:end] if p >= 0]
-            mean = risk_logits[kept].mean(0)
-            probs = np.exp(mean - mean.max())
-            probs /= probs.sum()
-            best = int(probs.argmax())
-            claims.append(Claim(start, end, " ".join(words[start:end]), aspect, self.risks[best],
-                                round(float(probs[best]), 4)))
+            risk, score = self.span_risk(positions, risk_logits, start, end)
+            claims.append(Claim(start, end, " ".join(words[start:end]), aspect, risk, score))
         return claims
 
 

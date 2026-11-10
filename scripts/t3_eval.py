@@ -1,12 +1,14 @@
 """Evaluate T3 baselines on the reviewed layer B windows (docs/05-danh-gia.md): the product of each
 utterance against the gold segment, and of each claim against its gold product.
 
-    uv run python scripts/t3_eval.py
+    uv run python scripts/t3_eval.py [--dev]
 
 Parameters are picked on the train fold and reported on the val fold of `liveclaim.dataset.claims`:
-seven train channels that T2 also holds out until dev labels exist.
+seven train channels that T2 also holds out until dev labels exist. `--dev` also reports the dev batches, with their
+audited labels even before the owner's review (provisional numbers).
 """
 
+import argparse
 import itertools
 import json
 import re
@@ -43,10 +45,13 @@ def at(intervals: list, t: float) -> str | None:
     return None
 
 
-def load() -> list[dict]:
+def load(dev: bool = False) -> list[dict]:
     split = json.loads(SPLIT.read_text(encoding="utf-8"))
     pairs = load_windows()
     held_out = val_channels(split, {w["session_id"].split("_")[0] for w, _ in pairs})
+    if dev:
+        pairs += load_windows(pattern="d*", reviewed=False)
+    dev_channels = {c["code"] for c in split["channels"] if c["split"] == "dev"}
     windows = []
     for window, labels in pairs:
         channel = window["session_id"].split("_")[0]
@@ -62,7 +67,8 @@ def load() -> list[dict]:
         pins = [at(window["pins"], u["end"]) for u in utts]
         gold = [at(labels["segments"], (u["start"] + u["end"]) / 2) or NONE for u in utts]
         claims = [(s["u"], s["product"]) for s in labels["spans"] if re.fullmatch(r"[PX]\d+", s["product"])]
-        windows.append({"fold": "val" if channel in held_out else "train", "codes": codes, "names": names,
+        fold = "dev" if channel in dev_channels else "val" if channel in held_out else "train"
+        windows.append({"fold": fold, "codes": codes, "names": names,
                         "scores": scores, "pins": pins, "gold": gold, "claims": claims, "group": window["group"],
                         "session_id": window["session_id"], "start_ms": window["window_start_ms"],
                         "ends": [u["end"] for u in utts], "texts": [u["text"] for u in utts]})
@@ -99,10 +105,14 @@ def score(windows: list[dict], predictor) -> dict:
 
 
 def main() -> None:
-    windows = load()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--dev", action="store_true")
+    args = ap.parse_args()
+    windows = load(args.dev)
     train = [w for w in windows if w["fold"] == "train"]
     val = [w for w in windows if w["fold"] == "val"]
-    print(len(train), "train windows,", len(val), "val windows")
+    dev = [w for w in windows if w["fold"] == "dev"]
+    print(len(train), "train windows,", len(val), "val windows,", len(dev), "dev windows")
     best, best_params = -1.0, None
     for stay, pin, lex, none in itertools.product(*GRID.values()):
         params = Params(stay, pin, lex, none)
@@ -112,7 +122,9 @@ def main() -> None:
     print("picked on train:", best_params, round(best, 3))
 
     def row(name: str, predictor) -> None:
-        for fold, data in (("train", train), ("val", val)):
+        for fold, data in (("train", train), ("val", val), ("dev", dev)):
+            if not data:
+                continue
             m = score(data, predictor)
             print(f"{name:34}{fold:6} utterance {m['utt']:.3f} (catalog {m['utt_catalog']:.3f})  "
                   f"claim {m['claim']:.3f} (catalog {m['claim_catalog']:.3f})  n={m['n_utt']}/{m['n_claim']}")

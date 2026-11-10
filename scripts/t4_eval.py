@@ -1,6 +1,8 @@
 """Evaluate T4 on the held-out channels (docs/05-danh-gia.md): level and citations, then sample explanations.
 
     uv run python scripts/t4_eval.py --no-llm
+    uv run python scripts/t4_eval.py --no-llm --dev       # dev spans against every train precedent (provisional
+                                                          # while dev is unreviewed; run scripts/t2_eval.py first)
     uv run python scripts/t4_eval.py --url http://localhost:28090 --per-class 4     # explanations for hand rating
 
 Precedents are the reviewed claims of the train channels. Claims come from the seven held-out channels, on gold
@@ -38,13 +40,17 @@ from liveclaim.text import words_of
 NEIGHBOURS = 7
 
 
-def load_claims() -> tuple[list[dict], list[dict]]:
+def load_claims(dev: bool = False) -> tuple[list[dict], list[dict]]:
+    """(claims to judge, precedents): val channels against the other train channels, or dev against all of train."""
     split = json.loads(SPLIT.read_text(encoding="utf-8"))
     pairs = load_windows()
-    held_out = val_channels(split, {w["session_id"].split("_")[0] for w, _ in pairs})
+    held_out = set() if dev else val_channels(split, {w["session_id"].split("_")[0] for w, _ in pairs})
+    pairs = [(w, labels, w["session_id"].split("_")[0] in held_out) for w, labels in pairs]
+    if dev:
+        pairs += [(w, labels, True) for w, labels in load_windows(pattern="d*", reviewed=False)]
     held, past = [], []
-    for window, labels in pairs:
-        target = held if window["session_id"].split("_")[0] in held_out else past
+    for _window, labels, judged in pairs:
+        target = held if judged else past
         target += [{"text": s["text"], "aspect": s["aspect"], "risk": s["risk"], "rules": tuple(s.get("rules", [])),
                     "product": s.get("product"), "why": s.get("why", "")} for s in labels["spans"]]
     unique = {c["text"]: c for c in past}
@@ -65,10 +71,10 @@ def report(name: str, pairs: list[tuple[str, str]]) -> None:
     print(f"{name:34} macro-F1 {sum(f1s) / 3:.3f}  " + "  ".join(detail) + f"  n={len(pairs)}", flush=True)
 
 
-def t2_on_gold() -> dict[str, str]:
-    """T2's level on gold spans of the held-out channels, from the run's saved predictions."""
+def t2_on_gold(path: Path = Path("data/t2/t2/val_predictions.jsonl")) -> dict[str, str]:
+    """T2's level on gold spans of the judged claims, from saved predictions."""
     out = {}
-    for line in Path("data/t2/t2/val_predictions.jsonl").read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
         for gold, risk in zip(row["gold"], row["gold_risk_pred"], strict=True):
             out[" ".join(row["words"][gold[0]:gold[1]])] = risk
@@ -78,11 +84,12 @@ def t2_on_gold() -> dict[str, str]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--no-llm", action="store_true")
+    ap.add_argument("--dev", action="store_true")
     ap.add_argument("--url", default="http://localhost:28090")
     ap.add_argument("--per-class", type=int, default=20)
     ap.add_argument("--out", type=Path, default=Path("data/t4/explanations.jsonl"))
     args = ap.parse_args()
-    held, past = load_claims()
+    held, past = load_claims(args.dev)
     embedder = Embedder("models/embed/multilingual-e5-small", threads=4)
     index = np.stack([embedder.passage(c["text"]) for c in past])
 
@@ -91,8 +98,8 @@ def main() -> None:
         return [Precedent(past[i]["text"], past[i]["risk"], past[i]["rules"], float(scores[i]), "label", past[i]["why"])
                 for i in np.argsort(-scores)[:NEIGHBOURS]]
 
-    print(len(held), "held-out claims,", len(past), "precedents")
-    t2 = t2_on_gold()
+    print(len(held), "dev claims (provisional)," if args.dev else "held-out claims,", len(past), "precedents")
+    t2 = t2_on_gold(Path("data/derived/t2_eval_dev_predictions.jsonl")) if args.dev else t2_on_gold()
     known = [c for c in held if " ".join(words_of(c["text"])) in t2]
     report("T2", [(c["risk"], t2[" ".join(words_of(c["text"]))]) for c in known])
     report("Precedent vote (7, e5-small)", [(c["risk"], vote(neighbours(c["text"]))[0]) for c in held])
