@@ -1,4 +1,5 @@
-"""T3: which catalog product the seller is on, online, from speech and pinned cards (docs/03-ai.md).
+"""T3: which catalog product the seller is on, online, from speech, pinned cards and, where it is unsure, a VLM
+reading the keyframe (docs/03-ai.md).
 
 An HMM over the session's products and NONE. Transitions are sticky, since a seller stays on one product
 for a while; the emission of each state adds the pinned card and a lexical match of the catalog name.
@@ -20,6 +21,10 @@ import numpy as np
 from liveclaim.text import words_of
 
 NONE = "NONE"
+# When Q23 asks the VLM (services/vlm.py): below this top belief the tracker is wrong on 80% of utterances, and
+# at most once per this much session time per session, since one call takes about a minute on this CPU.
+ASK_BELOW = 0.6
+ASK_EVERY_MS = 120_000
 # Words on nearly every listing: they say nothing about which product is meant.
 GENERIC = frozenset(["kem", "sữa", "rửa", "mặt", "nước", "serum", "dưỡng", "da", "hỗ", "trợ", "giảm", "làm", "cho", "và", "của", "với", "chính", "hãng", "tặng", "free", "ship", "ml", "gr", "g", "gram", "sản", "phẩm", "chăm", "sóc", "mới", "loại", "dành", "sạch", "trắng", "sáng", "mụn", "thâm", "nám", "cấp", "ẩm", "mềm", "mịn", "hộp", "chai", "tuýp", "combo", "set"])
 
@@ -33,6 +38,9 @@ class Params:
     pin: float = 4.0  # log bonus of the pinned card
     lex: float = 0.0  # weight of the lexical score
     none: float = -1.0  # log bonus of NONE
+    # Log bonus of the VLM's answer (services/vlm.py), applied once when it arrives. Where it is asked the belief is
+    # nearly flat, so any bonus from 0.5 to 4 tips it the same way on the 60-utterance sample (docs/03-ai.md T3).
+    vision: float = 2.0
 
 
 def catalog_terms(names: list[str]) -> list[dict[tuple[str, ...], float]]:
@@ -133,6 +141,22 @@ class ProductTracker:
         self.belief = forward_step(self.belief, emissions(score, pin_index, self.params), self.trans)
         best = int(self.belief.argmax())
         return self.states[best], float(self.belief[best])
+
+    def observe(self, answer: str) -> None:
+        """The VLM's answer, a code or NONE, about an utterance already passed: evidence without a time step, so
+        the utterances after it follow it while the stickiness lasts. An answer outside the catalog is ignored."""
+        if answer in self.states:
+            log_e = np.zeros(len(self.states))
+            log_e[self.states.index(answer)] = self.params.vision
+            post = self.belief * np.exp(log_e)
+            self.belief = post / post.sum()
+
+
+def ask_vlm(score: float | None, pinned: str | None, has_claim: bool, end_ms: int, last_ms: int | None) -> bool:
+    """Whether to ask the VLM about this utterance: only a claim's product is worth a minute of CPU, and a pinned
+    card is better evidence than the VLM's reading of the frame."""
+    return (has_claim and pinned is None and score is not None and score < ASK_BELOW
+            and (last_ms is None or end_ms - last_ms >= ASK_EVERY_MS))
 
 
 _catalogs: dict[str, tuple[list, list, dict]] = {}

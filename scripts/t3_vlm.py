@@ -11,7 +11,6 @@ as right when the answer is NONE. Answers are cached in data/derived/t3_vlm.json
 """
 
 import argparse
-import base64
 import json
 import random
 import sys
@@ -24,16 +23,13 @@ import requests
 sys.path.insert(0, str(Path(__file__).parent))
 from t3_eval import load
 
+from liveclaim.services.vlm import catalog_lines, parse_answer, request_body
 from liveclaim.t3 import NONE, Params, emissions, forward_step, transition
-from liveclaim.vision import product_text
 
 ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 CACHE = Path("data/derived/t3_vlm.jsonl")
 LLM = "http://localhost:28090/v1/chat/completions"
 UNSURE = 0.6
-SYSTEM = ("Bạn xem một khung hình livestream bán mỹ phẩm và lời người bán vừa nói. Hãy chọn sản phẩm mà người bán "
-          "đang giới thiệu, trong danh mục cho sẵn. Dựa vào chữ trên bao bì sản phẩm người bán đang cầm hoặc chỉ vào, "
-          "và vào lời nói. Nếu sản phẩm đang giới thiệu không có trong danh mục, hoặc không xác định được, trả lời NONE.")
 
 
 def unsure_utterances() -> list[dict]:
@@ -59,27 +55,18 @@ def unsure_utterances() -> list[dict]:
                         "confidence": round(float(belief.max()), 3), "pin": pin,
                         "frame": str(ARCHIVE / w["session_id"] / frames[max(at, 0)]["file"]),
                         "speech": w["texts"][max(0, u - 2):u + 1],
-                        "catalog": [(c, product_text(n)[:90]) for c, n in zip(w["codes"], w["names"], strict=True)]})
+                        "catalog": catalog_lines(w["codes"], w["names"])})
     return out
 
 
 def ask(item: dict) -> tuple[str, float]:
-    image = base64.b64encode(Path(item["frame"]).read_bytes()).decode()
-    catalog = "\n".join(f"{c}: {n}" for c, n in item["catalog"])
-    speech = " / ".join(item["speech"])
-    codes = [c for c, _ in item["catalog"]] + ["NONE"]
-    body = {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": [
-        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image}"}},
-        {"type": "text", "text": f"Lời người bán: \"{speech}\"\n\nDanh mục:\n{catalog}\n\nSản phẩm đang được giới "
-                                 "thiệu là mã nào?"}]}],
-            "temperature": 0, "max_tokens": 20,
-            "response_format": {"type": "json_schema", "json_schema": {"name": "product", "schema": {
-                "type": "object", "required": ["product"], "additionalProperties": False,
-                "properties": {"product": {"type": "string", "enum": codes}}}}}}
+    """The prompt the pipeline's VLM service sends (liveclaim.services.vlm), on the cached sample."""
+    body = request_body(Path(item["frame"]).read_bytes(), item["speech"], item["catalog"])
     started = time.time()
     res = requests.post(LLM, json=body, timeout=600)
     res.raise_for_status()
-    return json.loads(res.json()["choices"][0]["message"]["content"])["product"], time.time() - started
+    return parse_answer(res.json()["choices"][0]["message"]["content"], [c for c, _ in item["catalog"]]), \
+        time.time() - started
 
 
 def main() -> None:

@@ -9,12 +9,13 @@ can be compared with the names (zero-shot), or with frames seen earlier while th
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
+
+from liveclaim.text import product_text  # noqa: F401  (re-exported for the T3 scripts)
 
 SIZE = 224
 MAX_TOKENS = 64  # SigLIP's text tower was trained on 64 tokens, padded to that length and lower-cased
@@ -26,12 +27,6 @@ def pixels(image) -> np.ndarray:
 
     rgb = np.asarray(image.convert("RGB").resize((SIZE, SIZE), Image.BILINEAR), dtype=np.float32) / 255.0
     return ((rgb - 0.5) / 0.5).transpose(2, 0, 1)
-
-
-def product_text(name: str) -> str:
-    """A catalog name without the bracketed promotions sellers put in it ("[MUA 1 TẶNG 1]", "(TẶNG GÓI Ủ)")."""
-    text = re.sub(r"[\[(【][^\])】]*[\])】]", " ", name)
-    return re.sub(r"\s+", " ", text).strip().lower() or name.lower()
 
 
 def unit(x: np.ndarray) -> np.ndarray:

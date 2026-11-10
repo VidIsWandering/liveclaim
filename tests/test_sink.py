@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("psycopg")
 
-from liveclaim.services.sink import ALERT, ASSESSMENT, SESSION, VERDICT, statement
+from liveclaim.services.sink import ALERT, ASSESSMENT, SESSION, VERDICT, VISION, statement
 
 
 def test_end_message_marks_the_session_ended():
@@ -30,6 +30,12 @@ def test_a_replayed_first_assessment_does_not_erase_the_draft():
 
 def test_an_existing_alert_keeps_the_moderators_decision():
     assert "DO NOTHING" in ALERT
+
+
+def test_a_vlm_answer_marks_the_claims_and_alerts_of_its_utterance_only_when_it_has_a_product():
+    sql, row = statement("lc.vision", {"session_id": "s", "utterance_id": "u", "product": None, "status": "stale"})
+    assert sql is VISION and row["product"] is None
+    assert VISION.count("%(product)s::text IS NOT NULL") == 2 and "vision = EXCLUDED" not in VERDICT
 
 
 def test_unknown_topic_is_an_error():

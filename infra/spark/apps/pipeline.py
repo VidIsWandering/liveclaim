@@ -5,15 +5,16 @@ application, so that they share the worker's cores through FAIR pools.
 
 Q0   every lc.* topic -> Delta bronze on HDFS        (q0_ingest.py; long trigger, off the alert path)
 Q1   lc.utterance -> ASR service -> lc.transcript   (Served, T1)
-Q23  lc.transcript + lc.shopping + lc.comment -> lc.claim, lc.verdict, lc.signal, lc.alert   (T2 Embedded or Served,
-     T3, T5, alert rules; state per session)
+Q23  lc.transcript + lc.shopping + lc.comment + lc.vision -> lc.claim, lc.verdict, lc.signal, lc.alert,
+     lc.vision_request   (T2 Embedded or Served, T3 with the VLM Served, T5, alert rules; state per session)
 Q2   the claim half of Q23 alone -> lc.claim; Q3 the alert half alone, from lc.claim
 
 Q23 is Q2 and Q3 fused: each stateful operator in the chain costs about a second a batch whatever the load
 (timeout check, state commit), so one operator halved latency at 16 streams with identical output
 (docs/04-he-thong.md, Q23). It keeps per session the HMM belief over the catalog (T3), the card changes, the last
-utterances if the T2 model reads context, the tracker's product history that T5 links comments with, and the alert
-rules' dedupe state. T5 lives here rather than in a Q4 of its own for the same reason: its product state is T3's. Rows of one group arrive unordered
+utterances if the T2 model reads context, the tracker's product history that T5 links comments with, when it last
+asked the VLM, and the alert rules' dedupe state. The VLM (services/vlm.py) answers about a minute later on lc.vision;
+the answer enters the tracker as evidence, so it is a loop through Kafka rather than a call inside the batch. T5 lives here rather than in a Q4 of its own for the same reason: its product state is T3's. Rows of one group arrive unordered
 inside a micro-batch, so they are sorted first (docs/04-he-thong.md §10). Kafka sinks are at-least-once: a batch
 replayed after a crash sends its messages again, and readers upsert by id (principle 4). Every output carries the
 input's emitted_ms and its own wall clock, so latency comes from data alone (principle 6).
@@ -88,7 +89,8 @@ CLAIM = T.StructType([
     T.StructField("claimed_ms", T.LongType()),
 ])
 SESSION_EVENT = T.StructType([*TRANSCRIPT.fields, T.StructField("kind", T.StringType()),
-                              T.StructField("product_id", T.StringType()), T.StructField("comment_id", T.StringType())])
+                              T.StructField("product_id", T.StringType()), T.StructField("comment_id", T.StringType()),
+                              T.StructField("product", T.StringType())])  # the VLM's answer, on lc.vision
 SESSION_STATE = T.StructType([T.StructField("json", T.StringType())])
 
 
@@ -159,9 +161,10 @@ def transcribe(frames: Iterator[pd.DataFrame]) -> Iterator[pd.DataFrame]:
                 transcribed_ms=now)
 
 
-def claims_of(session_id: str, rows: pd.DataFrame, saved: dict) -> tuple[list[dict], dict]:
-    """Claims of one session's new utterances, each with the product the tracker is on at that moment."""
-    from liveclaim.t3 import PinHistory, ProductTracker
+def claims_of(session_id: str, rows: pd.DataFrame, saved: dict) -> tuple[list[dict], dict, list[dict]]:
+    """Claims of one session's new utterances, each with the product the tracker is on at that moment, and the
+    requests to the VLM where the tracker is unsure."""
+    from liveclaim.t3 import PinHistory, ProductTracker, ask_vlm
     from liveclaim.t5 import ProductHistory
 
     model = extractor()
@@ -175,6 +178,10 @@ def claims_of(session_id: str, rows: pd.DataFrame, saved: dict) -> tuple[list[di
     recent = saved.get("recent", [])
     for card in rows[rows["kind"].isin(["pop", "unpop"])].sort_values("t_ms").itertuples(index=False):
         pins.add(int(card.t_ms), by_id.get(str(card.product_id)) if card.kind == "pop" else None)
+    if tracker:  # answers about utterances already passed come before this batch's utterances
+        for seen in rows[(rows["kind"] == "vision") & rows["product"].notna()].sort_values("t_ms").itertuples():
+            tracker.observe(seen.product)
+    said, asked, asks = saved.get("said", []), saved.get("asked"), []
     utts = rows[rows["kind"].isna() & rows["comment_id"].isna() & rows["text"].notna() & (rows["text"] != "")]
     utts = utts.sort_values("start_ms")
     items = []
@@ -188,6 +195,12 @@ def claims_of(session_id: str, rows: pd.DataFrame, saved: dict) -> tuple[list[di
         pinned = pins.at(int(row.end_ms))
         product, score = tracker.step(row.text, pinned) if tracker else (None, None)
         history.add(int(row.end_ms), product)
+        said = [*said, row.text][-3:]
+        if ask_vlm(score, pinned, bool(claims), int(row.end_ms), asked):
+            asked = int(row.end_ms)
+            asks.append({"v": 1, "session_id": session_id, "utterance_id": row.utterance_id, "t_ms": int(row.t_ms),
+                         "end_ms": asked, "speech": said, "tracker": product, "confidence": score,
+                         "emitted_ms": int(row.emitted_ms), "asked_ms": now})
         for c in claims:
             digest = hashlib.sha1(f"{row.utterance_id}:{c.start}:{c.end}:{c.aspect}".encode()).hexdigest()[:16]
             out.append({"v": 1, "claim_id": digest, "session_id": session_id, "utterance_id": row.utterance_id,
@@ -196,7 +209,7 @@ def claims_of(session_id: str, rows: pd.DataFrame, saved: dict) -> tuple[list[di
                         "risk_score": c.risk_score, "product": product, "product_score": score, "pinned": pinned,
                         "emitted_ms": row.emitted_ms, "transcribed_ms": row.transcribed_ms, "claimed_ms": now})
     return out, {"belief": tracker.belief.tolist() if tracker else None, "pins": pins.changes, "recent": recent,
-                 "products": history.changes}
+                 "products": history.changes, "said": said, "asked": asked}, asks
 
 
 def signals_of(session_id: str, rows: pd.DataFrame, products: list | None) -> list[dict]:
@@ -215,7 +228,7 @@ def session_claims(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState
     if state.hasTimedOut:
         state.remove()
         return
-    out, saved = claims_of(key[0], pd.concat(list(frames)), json.loads(state.get[0]) if state.exists else {})
+    out, saved, _ = claims_of(key[0], pd.concat(list(frames)), json.loads(state.get[0]) if state.exists else {})
     state.update((json.dumps(saved, ensure_ascii=False),))
     state.setTimeoutDuration(SESSION_IDLE_MS)
     if out:
@@ -270,9 +283,10 @@ def session_flow(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState) 
         return
     saved = json.loads(state.get[0]) if state.exists else {}
     rows = pd.concat(list(frames))
-    claims, tracking = claims_of(key[0], rows, saved.get("claims", {}))
+    claims, tracking, asks = claims_of(key[0], rows, saved.get("claims", {}))
     claims = [{k: clean(v) for k, v in c.items()} for c in claims]
     out = [("lc.claim", key[0], json.dumps(c, ensure_ascii=False)) for c in claims]
+    out += [("lc.vision_request", key[0], json.dumps(a, ensure_ascii=False)) for a in asks]
     signals = signals_of(key[0], rows, tracking["products"])
     alerts, rules = alerts_of(key[0], claims, saved.get("rules"), signals)
     state.update((json.dumps({"claims": tracking, "rules": rules}, ensure_ascii=False),))
@@ -318,7 +332,7 @@ def q3(spark: SparkSession):
 
 def q23(spark: SparkSession):
     routed = T.StructType([T.StructField(n, T.StringType()) for n in ("topic", "key", "value")])
-    rows = (read_topic(spark, "lc.transcript,lc.shopping,lc.comment", SESSION_EVENT).groupBy("session_id")
+    rows = (read_topic(spark, "lc.transcript,lc.shopping,lc.comment,lc.vision", SESSION_EVENT).groupBy("session_id")
             .applyInPandasWithState(session_flow, routed, SESSION_STATE, "append",
                                     GroupStateTimeout.ProcessingTimeTimeout))
     return (rows.writeStream.format("kafka").option("kafka.bootstrap.servers", KAFKA)

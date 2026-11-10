@@ -18,7 +18,7 @@ import psycopg
 from confluent_kafka import Consumer
 from psycopg.types.json import Jsonb
 
-TOPICS = ["lc.session", "lc.keyframe", "lc.verdict", "lc.signal", "lc.alert", "lc.assessment"]
+TOPICS = ["lc.session", "lc.keyframe", "lc.verdict", "lc.signal", "lc.alert", "lc.assessment", "lc.vision"]
 BATCH = 200
 
 SESSION = """
@@ -61,6 +61,16 @@ VALUES (%(comment_id)s, %(session_id)s, %(t_ms)s, %(text)s, %(intent)s, %(produc
 ON CONFLICT (comment_id) DO UPDATE SET intent = EXCLUDED.intent, product = EXCLUDED.product,
     emitted_ms = EXCLUDED.emitted_ms, signaled_ms = EXCLUDED.signaled_ms
 """
+VISION_COLUMNS = """
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS vision text;
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS vision text
+"""  # in init.sql too
+VISION = """
+WITH c AS (UPDATE claims SET vision = %(product)s
+           WHERE session_id = %(session_id)s AND utterance_id = %(utterance_id)s AND %(product)s::text IS NOT NULL)
+UPDATE alerts SET vision = %(product)s
+WHERE session_id = %(session_id)s AND utterance_id = %(utterance_id)s AND %(product)s::text IS NOT NULL
+"""  # the VLM's answer about the utterance asked; a stale or failed request has no product and changes nothing
 ALERT = """
 INSERT INTO alerts (alert_id, kind, session_id, product, risk, claim_ids, texts, rules, basis, utterance_id, start_ms,
     end_ms, emitted_ms, created_ms)
@@ -93,6 +103,8 @@ def statement(topic: str, row: dict) -> tuple[str, dict]:
         return SIGNAL, row
     if topic == "lc.alert":
         return ALERT, row
+    if topic == "lc.vision":
+        return VISION, row
     if topic == "lc.assessment":
         return ASSESSMENT, {"drafted_ms": None, **row, "articles": Jsonb(row["articles"]),
                             "precedents": Jsonb(row["precedents"])}
@@ -105,6 +117,7 @@ def run() -> None:
     when PostgreSQL came up last and 25 such consumers stalled the sink)."""
     with psycopg.connect(os.environ["DATABASE_URL"]) as db:
         db.execute(SIGNALS_TABLE)
+        db.execute(VISION_COLUMNS)
         db.commit()
         consumer = Consumer({"bootstrap.servers": os.environ.get("KAFKA", "kafka:9092"), "group.id": "lc-sink",
                              "enable.auto.commit": False, "auto.offset.reset": "earliest"})

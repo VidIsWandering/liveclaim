@@ -29,7 +29,8 @@ CREATE TABLE claims (
     emitted_ms    bigint,
     transcribed_ms bigint,
     claimed_ms    bigint,
-    judged_ms     bigint
+    judged_ms     bigint,
+    vision        text  -- the VLM's reading of the frame (T3), a code or NONE, when the tracker was unsure
 );
 CREATE INDEX claims_session ON claims (session_id, start_ms);
 
@@ -48,6 +49,7 @@ CREATE TABLE alerts (
     end_ms       bigint,
     emitted_ms   bigint,
     created_ms   bigint,
+    vision       text,
     status       text NOT NULL DEFAULT 'open',  -- open, confirmed, dismissed
     reviewed_at  timestamptz,
     note         text

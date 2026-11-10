@@ -1,10 +1,12 @@
 import numpy as np
 
 from liveclaim.t3 import (
+    ASK_EVERY_MS,
     NONE,
     Params,
     PinHistory,
     ProductTracker,
+    ask_vlm,
     catalog_terms,
     fixed_lag,
     lexical_scores,
@@ -67,3 +69,27 @@ def test_pin_history_is_bounded_and_round_trips():
         pins.add(i, "P01")
     assert len(pins.changes) == PinHistory.KEEP
     assert PinHistory(pins.changes).at(10_000) == "P01"
+
+
+def test_a_vlm_answer_moves_an_unsure_tracker_and_it_sticks():
+    tracker = ProductTracker(["P01", "P02", "P03"], [*NAMES, "Toner"])
+    tracker.step("mọi người ơi", None)
+    tracker.observe("P03")
+    assert tracker.step("thoa đều lên da nha", None)[0] == "P03"
+
+
+def test_a_vlm_answer_outside_the_states_changes_nothing():
+    tracker = ProductTracker(["P01", "P02"], NAMES)
+    before = tracker.belief.copy()
+    tracker.observe("X01")
+    assert np.array_equal(tracker.belief, before)
+
+
+def test_the_vlm_is_asked_only_for_an_unsure_claim_without_a_pin_and_not_too_often():
+    assert ask_vlm(0.4, None, True, 1000, None)
+    assert not ask_vlm(0.7, None, True, 1000, None)
+    assert not ask_vlm(0.4, "P01", True, 1000, None)
+    assert not ask_vlm(0.4, None, False, 1000, None)
+    assert not ask_vlm(None, None, True, 1000, None)
+    assert not ask_vlm(0.4, None, True, 1000 + ASK_EVERY_MS - 1, 1000)
+    assert ask_vlm(0.4, None, True, 1000 + ASK_EVERY_MS, 1000)

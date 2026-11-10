@@ -234,6 +234,20 @@ services:
     ports: ["28090:8080"]
     volumes: ["../models/llm:/models:ro"]
 
+  vlm:
+    profiles: [llm]
+    image: liveclaim/app:dev
+    container_name: liveclaim-vlm
+    # T3's served half: names the product from the keyframe where the tracker is unsure (services/vlm.py).
+    # Shares the llm container's one slot with the T4 drafts; requests older than VLM_MAX_AGE_S are dropped.
+    command: ["python", "-m", "liveclaim.services.vlm"]
+    environment:
+      <<: *app-env
+      LLM_URL: http://llm:8080
+      VLM_MAX_AGE_S: ${VLM_MAX_AGE_S:-90}
+    depends_on: [llm]
+    restart: unless-stopped
+
   label-studio:
     profiles: [label]
     image: heartexlabs/label-studio:1.23.2

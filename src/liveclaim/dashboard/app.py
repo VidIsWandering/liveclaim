@@ -94,6 +94,9 @@ def alert_card(a: pd.Series, channels: dict[str, str]) -> None:
         with text:
             st.markdown(f"{KIND_BADGE.get(a.kind, a.kind)} **{channels.get(a.session_id, a.session_id)}** "
                         f"at {clock(a.end_ms)}, {product_label(a.session_id, a['product'])}")
+            if isinstance(a.get("vision"), str) and a.vision != a["product"]:
+                st.caption("The product was unsure; reading the frame, the VLM says "
+                           + ("it is not in the catalog" if a.vision == "NONE" else product_label(a.session_id, a.vision)))
             if a.kind == "AUDIENCE":
                 st.caption(f"{len(a.texts)} viewers doubt or complain about this product within 5 minutes:")
             for claim in a.texts[-5:]:
