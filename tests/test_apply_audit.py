@@ -53,4 +53,4 @@ def test_a_resolve_after_a_fix_adds_how_the_doubt_was_settled(tmp_path):
     labels, errors = apply(batch(tmp_path, [], [fix, resolve], [span("R12")]))
     s = labels["windows"]["2"]["spans"][0]
     assert errors == [] and s["flags"] == []
-    assert s["audit"]["kind"] == "fix" and s["audit"]["why"].endswith("| Chốt sau: chủ dự án chốt Q3")
+    assert s["audit"]["kind"] == "fix" and s["why"] == "giữ UNSURE chờ chốt | Chốt sau: chủ dự án chốt Q3"
