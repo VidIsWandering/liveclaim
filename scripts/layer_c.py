@@ -21,6 +21,7 @@ import argparse
 import bisect
 import gzip
 import json
+import re
 import time
 import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -144,15 +145,24 @@ def load_items() -> list[dict]:
 
 
 def runs(fold: str) -> list[list[dict]]:
-    """The items of a split cut into proposal runs of about BRIEF_SIZE, never splitting a session."""
+    """The proposal runs of a split. A run whose brief was written keeps the comments of that brief, so sampling
+    more comments later never moves a comment to another run or overwrites its proposals; the comments in no brief
+    are cut into new runs of about BRIEF_SIZE, never splitting a session."""
     items = [r for r in load_items() if r["split"] == fold]
-    out: list[list[dict]] = [[]]
-    for sid in dict.fromkeys(r["session_id"] for r in items):
-        group = [r for r in items if r["session_id"] == sid]
-        if out[-1] and len(out[-1]) + len(group) > BRIEF_SIZE:
-            out.append([])
-        out[-1] += group
-    return [r for r in out if r]
+    by_id = {r["id"]: r for r in items}
+    out = []
+    for path in sorted(WORK.glob(f"{fold}_[0-9][0-9].txt")):
+        ids = re.findall(r"^\[([^\]]+)\] ", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        out.append([by_id[i] for i in ids if i in by_id])
+    briefed = {r["id"] for run in out for r in run}
+    rest = [r for r in items if r["id"] not in briefed]
+    new: list[list[dict]] = [[]]
+    for sid in dict.fromkeys(r["session_id"] for r in rest):
+        group = [r for r in rest if r["session_id"] == sid]
+        if new[-1] and len(new[-1]) + len(group) > BRIEF_SIZE:
+            new.append([])
+        new[-1] += group
+    return out + [r for r in new if r]
 
 
 def catalog(session_id: str) -> dict:

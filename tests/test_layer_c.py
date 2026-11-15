@@ -35,3 +35,20 @@ def test_collapse_folds_repeats_within_two_minutes_of_the_kept_one():
     kept = collapse(cs)
     assert [(c["id"], c["copies"]) for c in kept] == [("a", ["c", "d"]), ("b", []), ("e", [])]
     assert "copies" not in cs[0]
+
+
+def test_runs_keep_the_comments_of_written_briefs(tmp_path, monkeypatch):
+    import json
+
+    import layer_c
+
+    items = [{"id": f"S{s}:{i}", "split": "train", "session_id": f"S{s}", "t_ms": i} for s in (1, 2, 3) for i in range(3)]
+    (tmp_path / "items.jsonl").write_text("\n".join(json.dumps(r) for r in items) + "\n", encoding="utf-8")
+    (tmp_path / "train_01.txt").write_text("## Phiên S2\n[S2:0] 00:00 | ghim -\n[S2:2] 00:00 | ghim -\n",
+                                           encoding="utf-8")
+    monkeypatch.setattr(layer_c, "WORK", tmp_path)
+    monkeypatch.setattr(layer_c, "ITEMS", tmp_path / "items.jsonl")
+    monkeypatch.setattr(layer_c, "BRIEF_SIZE", 4)
+    got = [[r["id"] for r in run] for run in layer_c.runs("train")]
+    assert got[0] == ["S2:0", "S2:2"]
+    assert got[1:] == [["S1:0", "S1:1", "S1:2", "S2:1"], ["S3:0", "S3:1", "S3:2"]]
