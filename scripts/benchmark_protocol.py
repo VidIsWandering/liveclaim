@@ -66,7 +66,7 @@ def reset() -> None:
     sh("docker", "start", "liveclaim-assessor")
 
 
-def run(label: str, n: int, minutes: float, warmup: float, moderators: int = 0) -> None:
+def run(label: str, n: int, minutes: float, warmup: float, moderators: int = 0, open_every: float = 60) -> None:
     reset()
     time.sleep(10)
     sh("docker", "exec", "liveclaim-spark-master", "rm", "-f", "/tmp/progress.jsonl")
@@ -79,7 +79,8 @@ def run(label: str, n: int, minutes: float, warmup: float, moderators: int = 0) 
     sh("docker", "exec", "liveclaim-spark-master", "rm", "-f", "/tmp/progress.jsonl")
     started = int(time.time() * 1000)
     done = sh("uv", "run", "--no-sync", "python", "scripts/benchmark.py", "--streams", str(n), "--minutes",
-              str(minutes), "--warmup", str(warmup), "--label", label, "--moderators", str(moderators))
+              str(minutes), "--warmup", str(warmup), "--label", label, "--moderators", str(moderators),
+              "--open-every", str(open_every))
     log((done.stdout.strip().splitlines() or [done.stderr.strip()[-300:]])[-1])
     sh("docker", "cp", "liveclaim-spark-master:/tmp/progress.jsonl", str(OUT / f"progress_{label}_{n}.jsonl"))
     if "llm" in label:
@@ -105,6 +106,8 @@ def main() -> None:
     ap.add_argument("--llm-streams", nargs="*", type=int, default=[8])
     ap.add_argument("--llm-label", default="protocol_llm_r1")
     ap.add_argument("--llm-moderators", type=int, default=1, help="0 for DRAFT_MODE=all")
+    ap.add_argument("--llm-open-every", type=float, default=60, help="seconds between alerts a moderator opens")
+    ap.add_argument("--llm-cpus", type=float, help="hard CPU cap on the llm container (docker update --cpus)")
     ap.add_argument("--minutes", type=float, default=35)
     ap.add_argument("--warmup", type=float, default=5)
     args = ap.parse_args()
@@ -129,10 +132,14 @@ def main() -> None:
             break
         if "llm" in label and not llm_up:
             sh(*COMPOSE, "--profile", "llm", "up", "-d", "llm")
+            if args.llm_cpus:
+                log(sh("docker", "update", "--cpus", str(args.llm_cpus), "liveclaim-llm").stderr.strip()
+                    or f"llm capped at {args.llm_cpus} CPUs")
             time.sleep(60)
             llm_up = True
         log(f"{label} N={n} starting")
-        run(label, n, args.minutes, args.warmup, args.llm_moderators if "llm" in label else 0)
+        run(label, n, args.minutes, args.warmup, args.llm_moderators if "llm" in label else 0,
+            args.llm_open_every if "llm" in label else 60)
     sh("docker", "exec", "liveclaim-spark-master", "pkill", "-f", "pipeline.py")
     sh(*COMPOSE, "--profile", "llm", "stop")
     log("stack stopped")
