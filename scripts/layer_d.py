@@ -1,6 +1,7 @@
 """Layer D (docs/02-du-lieu.md §5.7): hand-corrected reference transcripts for T1.
 
     uv run python scripts/layer_d.py select     # dataset/layer_d.json: 12 segments of 5 minutes
+    uv run python scripts/layer_d.py sample     # the 150 utterances the owner corrects (decided 15/11)
     uv run python scripts/layer_d.py serve      # correction page on http://localhost:28099
     uv run python scripts/layer_d.py status     # progress, tag errors, proposal accuracy, minutes
     uv run python scripts/layer_d.py hypotheses # second ASR opinion for the train segments
@@ -8,7 +9,10 @@
     uv run python scripts/layer_d.py check 1    # validate proposals_s1.jsonl
 
 Six segments from train channels (hotword tuning) come first, then one from each test channel
-(reported WER). Every edit is appended to data/labeling/layer_d/corrections.jsonl on the spot; the
+(reported WER). Since 15/11 only a sample is corrected: 20 random utterances of each test segment
+(reported WER) and 15 of each of the two drafted train segments (hotword tuning); the page shows only
+those. An utterance whose words cannot be made out at all is marked "unclear": it is left out of WER and
+the count is reported. Every edit is appended to data/labeling/layer_d/corrections.jsonl on the spot; the
 last line of an utterance wins, so nothing is lost when the browser closes. The page shows the
 session catalog and the keyframe nearest each utterance, to help with names. Unsure names are marked
 rather than researched at length (docs/annotation-guideline.md §4); `status` lists them.
@@ -44,6 +48,8 @@ PAGE = Path(__file__).with_name("layer_d.html")
 SEED = 363
 SEGMENT_MS = 300_000
 TRAIN_PER_GROUP = 2
+TEST_SAMPLE = 20  # utterances corrected per test segment
+TRAIN_SAMPLE = {1: 15, 2: 15}  # segment number -> utterances corrected; the two segments with drafts
 PORT = 28099
 ZIPFORMER = Path("models/asr/sherpa-onnx-zipformer-vi-int8-2025-04-20")
 IDLE_S = 300  # a longer gap between saved utterances is a break, not work
@@ -90,6 +96,34 @@ def select() -> None:
     SELECTION.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     for s in segments:
         print(s["split"], s["channel"], s["group"], len(s["utterances"]), "utterances")
+
+
+def sample_segment(utterances: list[str], n: int, done: set[str], rng: random.Random) -> list[str]:
+    """n utterances of a segment, in spoken order; ones the owner already worked on are kept."""
+    kept = [u for u in utterances if u in done][:n]
+    rest = [u for u in utterances if u not in done]
+    picked = set(kept) | set(rng.sample(rest, min(n - len(kept), len(rest))))
+    return [u for u in utterances if u in picked]
+
+
+def sample() -> None:
+    """Adds `sample` to every segment of the selection. `utterances` stays whole, so the drafts, which
+    are numbered by position in it, still line up."""
+    selection = json.loads(SELECTION.read_text(encoding="utf-8"))
+    done = set(saved_edits(WORK / "corrections.jsonl"))  # finished or begun
+    rng = random.Random(SEED)
+    for i, seg in enumerate(selection["segments"], 1):
+        n = TEST_SAMPLE if seg["split"] == "test" else TRAIN_SAMPLE.get(i, 0)
+        seg["sample"] = sample_segment(seg["utterances"], n, done, rng)
+        print(i, seg["split"], seg["channel"], f"{len(seg['sample'])}/{len(seg['utterances'])}")
+    selection.update(version=2, sampled=date.today().isoformat())
+    SELECTION.write_text(json.dumps(selection, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(sum(len(s["sample"]) for s in selection["segments"]), "utterances to correct")
+
+
+def shown(seg: dict) -> list[str]:
+    """The utterances the owner corrects: the sample when there is one, else the whole segment."""
+    return seg["sample"] if "sample" in seg else seg["utterances"]
 
 
 def cut_clips(segment: dict) -> None:
@@ -184,12 +218,17 @@ def second_opinion() -> dict[str, str]:
     return {r["utterance_id"]: r["text"] for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
 
 
-def page_data() -> dict:
+def page_data(sampled: bool = True) -> dict:
+    """Segments and rows for the page. With `sampled`, rows outside the sample and segments with an
+    empty sample are left out; `brief` and `check` read whole segments."""
     selection = json.loads(SELECTION.read_text(encoding="utf-8"))
     saved = saved_edits(WORK / "corrections.jsonl")
     second = second_opinion()
     segments = []
     for i, seg in enumerate(selection["segments"], 1):
+        keep = set(shown(seg)) if sampled else set(seg["utterances"])
+        if not keep:
+            continue
         lines = (TRANSCRIPTS / f"{seg['session_id']}.jsonl").read_text(encoding="utf-8").splitlines()
         text = {r["utterance_id"]: r["text"] for r in map(json.loads, lines)}
         utts = {u["utterance_id"]: u for u in read_utterances(seg["session_id"])}
@@ -197,11 +236,14 @@ def page_data() -> dict:
         drafts = proposals(i)
         rows = []
         for k, u in enumerate(seg["utterances"]):
+            if u not in keep:
+                continue
             draft = drafts.get(k, {})
             asr = text.get(u, "")
             first = draft.get("text", asr)
             rows.append({"id": u, "ms": utts[u]["session_ms"] - seg["start_ms"], "asr": asr,
                          "text": saved.get(u, {}).get("text", first), "done": saved.get(u, {}).get("done", False),
+                         "unclear": saved.get(u, {}).get("unclear", False),
                          "frame": nearest_frame(frames, frame_times, utts[u]["session_ms"] + utts[u]["duration_ms"] // 2),
                          "marks": marked_words(asr, first, second.get(u, "")) if plain_words(asr) != plain_words(first) else None,
                          "draft": first,
@@ -252,7 +294,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         row = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        line = {"utterance_id": row["id"], "text": row["text"], "done": bool(row["done"]), "saved_at": int(time.time())}
+        line = {"utterance_id": row["id"], "text": row["text"], "done": bool(row["done"]),
+                "unclear": bool(row.get("unclear")), "saved_at": int(time.time())}
         with (WORK / "corrections.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
         self.reply(b"{}", "application/json")
@@ -293,7 +336,7 @@ def hypotheses() -> None:
 
 def brief(n: int) -> None:
     """The input of a proposal run: catalog, sampled keyframes, and both hypotheses of each utterance."""
-    seg = page_data()["segments"][n - 1]
+    seg = page_data(sampled=False)["segments"][n - 1]
     meta = json.loads(SELECTION.read_text(encoding="utf-8"))["segments"][n - 1]
     hypothesis = second_opinion()
     out = [f"Đoạn {n} | {meta['session_id']} | nhóm {meta['group']} | tập {meta['split']}", "", "Danh mục phiên:"]
@@ -313,7 +356,7 @@ def brief(n: int) -> None:
 
 def check(n: int) -> None:
     """Every utterance proposed once, tags well formed, spoken form kept."""
-    rows = page_data()["segments"][n - 1]["rows"]
+    rows = page_data(sampled=False)["segments"][n - 1]["rows"]
     drafts = proposals(n)
     problems = [f"missing u{k}" for k in range(len(rows)) if k not in drafts]
     for k, draft in drafts.items():
@@ -351,12 +394,15 @@ def draft_accuracy(rows: list[dict]) -> tuple[int, int, int]:
 def status() -> None:
     selection = json.loads(SELECTION.read_text(encoding="utf-8"))
     saved = saved_edits(WORK / "corrections.jsonl")
-    total = done = 0
+    total = done = unclear = 0
     unsure: list[str] = []
     gaps = 0
     for i, seg in enumerate(selection["segments"], 1):
-        rows = [saved.get(u) for u in seg["utterances"]]
+        if not shown(seg):
+            continue
+        rows = [saved.get(u) for u in shown(seg)]
         finished = sum(1 for r in rows if r and r["done"])
+        unclear += sum(1 for r in rows if r and r["done"] and r.get("unclear"))
         bad = [r["utterance_id"] for r in rows if r and tag_errors(r["text"])]
         total += len(rows)
         done += finished
@@ -364,7 +410,8 @@ def status() -> None:
             unsure += unsure_entities(r["text"])
             gaps += r["text"].count("[?]")
         print(f"{i:2} {seg['split']:5} {seg['channel']:6} {finished}/{len(rows)}" + (f"  tag errors: {bad}" if bad else ""))
-    print(f"{done}/{total} utterances done, {gaps} unheard parts [?], {len(unsure)} unsure names")
+    print(f"{done}/{total} utterances done, {unclear} unclear (left out of WER), {gaps} unheard parts [?], "
+          f"{len(unsure)} unsure names")
     for seg in page_data()["segments"]:
         kept, changed, wrong = draft_accuracy(seg["rows"])
         minutes = work_minutes([saved[r["id"]]["saved_at"] for r in seg["rows"] if r["id"] in saved])
@@ -377,13 +424,13 @@ def status() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["select", "serve", "status", "hypotheses", "brief", "check"])
+    ap.add_argument("cmd", choices=["select", "sample", "serve", "status", "hypotheses", "brief", "check"])
     ap.add_argument("segment", nargs="?", type=int, help="segment number, for brief and check")
     args = ap.parse_args()
     if args.cmd in ("brief", "check"):
         {"brief": brief, "check": check}[args.cmd](args.segment)
     else:
-        {"select": select, "serve": serve, "status": status, "hypotheses": hypotheses}[args.cmd]()
+        {"select": select, "sample": sample, "serve": serve, "status": status, "hypotheses": hypotheses}[args.cmd]()
 
 
 if __name__ == "__main__":

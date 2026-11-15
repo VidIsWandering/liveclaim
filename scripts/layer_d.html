@@ -30,6 +30,9 @@
   @media (max-width: 860px) { #layout { grid-template-columns: 1fr; } #side { position: static; max-height: none; } #frame { max-width: 300px; } }
   .row { display: grid; grid-template-columns: 56px 1fr; gap: 8px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; margin-top: 6px; }
   .row.done { background: var(--done); }
+  .row.unclear { background: #f1e6e3; }
+  .row.unclear .time::after { content: "không xác nhận"; display: block; font-size: 11px; color: var(--warn); }
+  #hint { color: var(--warn); font-weight: 600; }
   .row.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .time { color: var(--mute); font-variant-numeric: tabular-nums; }
   .play { width: 100%; margin-top: 4px; }
@@ -59,9 +62,11 @@
     <span class="sep"></span>
     <button id="tag" type="button" title="Bôi đen tên rồi bấm">Thẻ tên &lt;e&gt;</button>
     <button id="unheard" type="button" title="Chèn [?], hoặc thay phần đang bôi đen">Không nghe ra [?]</button>
+    <button id="unclear" type="button" title="Cả câu không nghe ra lời người bán: bỏ khỏi WER, sang câu sau">Không xác nhận được</button>
     <button id="finish" type="button">✓ Xong, sang câu sau</button>
   </div>
   <div id="wavebox"><canvas id="wave" role="img" aria-label="Dạng sóng của câu đang sửa"></canvas><span id="clock"></span></div>
+  <div id="hint" role="status"></div>
 </header>
 <div id="saveError" role="alert">Chưa lưu được vào máy. Kiểm tra lệnh <code>scripts/layer_d.py serve</code> còn chạy không; đừng đóng trang.</div>
 <details id="rules" open>
@@ -77,6 +82,8 @@
     <li><b>Không nghe ra</b>: <code>[?]</code> chỉ thay đúng phần đó, giữ phần còn lại của câu. Biết chỗ đó là tên sản phẩm thì ghi <code>&lt;e&gt;[?]&lt;/e&gt;</code>.</li>
     <li><b>Tên người</b> (người bán, người xem được đọc tên): ghi theo âm, không bọc thẻ, không cần tra.</li>
     <li>Hai người nói chồng: ghi người chính, thêm <code>[chồng tiếng]</code>. Không có lời người bán: xóa trắng.</li>
+    <li><b>Mỗi chỗ nghe lại tối đa 2 lần.</b> Vẫn không rõ thì ghi <code>[?]</code> rồi đi tiếp; trang sẽ nhắc khi bạn nghe lại lần thứ hai.</li>
+    <li><b>Không xác nhận được</b>: chỉ dùng khi gần như cả câu không nghe ra lời (nhạc to, nhiều người nói, rè). Câu đó bị bỏ khỏi WER và được đếm riêng. Nghe ra được phần lớn thì sửa như thường và dùng <code>[?]</code> cho phần còn lại.</li>
   </ul>
 </details>
 <div id="layout">
@@ -99,14 +106,14 @@ const clock = document.getElementById('clock');
 const back = document.getElementById('back');
 let segments = [], seg = null, cur = 0;
 let peaks = [], clipId = null, clipUrl = null, clipReady = Promise.resolve();
-let sel = null, stopAt = null, ticking = false, dragFrom = null;
+let sel = null, stopAt = null, ticking = false, dragFrom = null, spotPlays = 0;
 
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 const tagsBad = t => { let d = 0; for (const m of t.matchAll(/<\/?e>/g)) { d += m[0] === '<e>' ? 1 : -1; if (d < 0 || d > 1) return true; } return d !== 0; };
 
 function save(row) {
   const failed = show => { document.getElementById('saveError').style.display = show ? 'block' : 'none'; };
-  return fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: row.id, text: row.text, done: row.done }) })
+  return fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: row.id, text: row.text, done: row.done, unclear: !!row.unclear }) })
     .then(r => failed(!r.ok)).catch(() => failed(true));
 }
 function showFrame(row) {
@@ -133,7 +140,7 @@ function focusRow(i, playIt) {
 }
 function loadClip(row) {
   if (clipId === row.id) return clipReady;
-  clipId = row.id; sel = null; stopAt = null; peaks = [];
+  clipId = row.id; sel = null; stopAt = null; peaks = []; spotPlays = 0;
   const id = row.id;
   clipReady = fetch(`/audio/${id}.wav`).then(r => r.arrayBuffer()).then(buf => {
     if (clipId !== id) return;
@@ -178,6 +185,8 @@ function drawWave() {
   clock.textContent = dur ? `${player.currentTime.toFixed(1)} / ${dur.toFixed(1)} giây` : '';
   document.getElementById('pause').textContent = player.paused ? '▶ Phát tiếp' : '⏸ Dừng';
   document.getElementById('earlier').disabled = document.getElementById('later').disabled = !sel;
+  document.getElementById('hint').textContent = spotPlays >= 2
+    ? `Đã nghe lại ${spotPlays} lần: vẫn không rõ thì ghi [?] (Ctrl+K) rồi đi tiếp.` : '';
 }
 function tick() {
   if (ticking) return;
@@ -205,6 +214,7 @@ function play(i) {
   });
 }
 function playRange(a, b) {
+  spotPlays += 1;
   sel = { a, b }; stopAt = b;
   player.currentTime = a;
   start();
@@ -260,7 +270,7 @@ function render() {
   seg.catalog.forEach(name => { const li = document.createElement('li'); li.textContent = name; catalog.append(li); });
   seg.rows.forEach((row, i) => {
     const el = document.createElement('div');
-    el.className = 'row' + (row.done ? ' done' : '');
+    el.className = 'row' + (row.done ? ' done' : '') + (row.unclear ? ' unclear' : '');
     const left = document.createElement('div');
     left.innerHTML = `<div class="time">${mmss(row.ms)}</div>`;
     const btn = document.createElement('button');
@@ -270,7 +280,7 @@ function render() {
     const ta = document.createElement('textarea');
     ta.value = row.text; ta.rows = 2;
     ta.onfocus = () => { cur = i; showFrame(row); loadClip(row); [...rowsEl.children].forEach((c, j) => c.classList.toggle('current', j === i)); };
-    ta.oninput = () => { row.text = ta.value; fit(ta); el.classList.toggle('bad', tagsBad(row.text)); };
+    ta.oninput = () => { row.text = ta.value; spotPlays = 0; fit(ta); el.classList.toggle('bad', tagsBad(row.text)); };
     ta.onchange = () => save(row);
     el.append(left, ta);
     if (row.marks || row.listen.length) {
@@ -315,8 +325,9 @@ const currentBox = () => rowsEl.children[cur].querySelector('textarea');
 function finishRow() {
   const row = seg.rows[cur];
   if (tagsBad(row.text)) { rowsEl.children[cur].classList.add('bad'); return; }
-  row.done = true;
+  row.done = true; row.unclear = false;
   rowsEl.children[cur].classList.add('done');
+  rowsEl.children[cur].classList.remove('unclear');
   save(row);
   progress();
   focusRow(cur + 1, true);
@@ -331,6 +342,14 @@ function replaceSelection(make) {
   save(seg.rows[cur]);
   ta.focus({ preventScroll: true });
 }
+function markUnclear() {
+  const row = seg.rows[cur];
+  row.done = true; row.unclear = true;
+  rowsEl.children[cur].classList.add('done', 'unclear');
+  save(row);
+  progress();
+  focusRow(cur + 1, true);
+}
 const wrapEntity = () => replaceSelection(s => s ? `<e>${s}</e>` : null);
 const markUnheard = () => replaceSelection(() => '[?]');
 const on = (id, action) => { document.getElementById(id).onclick = action; };
@@ -341,6 +360,7 @@ on('earlier', () => shiftRange(-0.5));
 on('later', () => shiftRange(0.5));
 on('tag', wrapEntity);
 on('unheard', markUnheard);
+on('unclear', markUnclear);
 on('finish', finishRow);
 // A button must not take focus, or the selection in the text box is lost.
 document.getElementById('tools').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });

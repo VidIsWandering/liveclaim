@@ -111,3 +111,14 @@ def test_clips_are_served_as_seekable_wav(tmp_path):
     sf.write(str(clip), np.zeros(1600, dtype="int16"), 16000, format="FLAC", subtype="PCM_16")
     data = wav_bytes(clip)
     assert data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+
+
+def test_sample_keeps_finished_utterances_and_spoken_order():
+    from layer_d import sample_segment
+
+    utts = [f"u{i}" for i in range(40)]
+    picked = sample_segment(utts, 15, {"u3", "u30"}, random.Random(5))
+    assert len(picked) == 15 and {"u3", "u30"} <= set(picked)
+    assert picked == sorted(picked, key=utts.index)
+    assert sample_segment(utts[:10], 20, set(), random.Random(5)) == utts[:10]
+    assert sample_segment(utts, 0, set(), random.Random(5)) == []
