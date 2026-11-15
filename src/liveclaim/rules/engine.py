@@ -104,6 +104,9 @@ RULES: tuple[Rule, ...] = (
           r"không (?:bao giờ|hề|một (?:tí|chút) nào)(?: bị)? (?:trôi|lem|vằn vện|vân vẹt|loang|lộ|xuống tông|bết|tái lại|mọc lại)",
           # guideline v13: "lúc nào cũng" with an effect is the positive form of "không bao giờ"
           rf"lúc nào(?:\s+\w+){{0,4}}\s+cũng(?:\s+được)?\s+{EFFECT}",
+          # guideline v15: "không thể nào" like "không bao giờ"; "trọn vẹn" like "hoàn toàn", basic functions too
+          r"không thể nào(?:\s+\w+){0,4}\s+(?:trôi|rửa trôi|lem|bay màu|xuống tông)",
+          r"(?:bảo vệ|che phủ|chống nắng|dưỡng|cấp ẩm|làm sạch|phục hồi)(?:\s+\w+){0,3}\s+trọn vẹn",
           # guideline v7: a potency comparison with a number ("retinal mạnh hơn retinol mười một lần")
           rf"(?:mạnh|hiệu quả|nhanh|tốt) (?:hơn|gấp)(?: \w+){{0,2}} {NUM} lần"),
          exclude=PRICE),
@@ -115,11 +118,12 @@ RULES: tuple[Rule, ...] = (
           r"duy nhất", r"hơn hẳn", r"không (?:đâu|ai|hãng nào|loại nào) (?:bằng|sánh)",
           r"vượt trội",
           # guideline v8: the biggest sale event, tied to the current price ("sale đôi lớn nhất trong năm")
-          r"(?:sale|sao|deal|ưu đãi|khuyến (?:mãi|mại))(?: \w+){0,3} lớn nhất")),
+          r"(?:sale|sao|deal|ưu đãi|khuyến (?:mãi|mại))(?: \w+){0,3} lớn nhất",
+          r"\btối ưu\b")),  # guideline v15: same meaning as "nhất" (Luật QC Điều 8 khoản 11)
     Rule("R05", CAN_CAN_CU, "XUAT_XU_CHUNG_NHAN", "Luật QC Điều 8 khoản 9; Luật TMĐT Điều 24 khoản 4",
          (r"chính hãng", r"nhập khẩu", r"xách tay", r"xuất xứ", r"(?:sản xuất|made) (?:tại|ở|in)",
           r"hàng (?:pháp|hàn|nhật|mỹ|úc|đức|thái|ý|anh|nội địa|auth)", r"nội địa (?:hàn|nhật|trung|pháp)",
-          r"\bauth(?:entic)?\b"),
+          r"\bauth(?:entic)?\b", r"nhãn phụ"),  # guideline v15: authenticity reassurance via the import label
          negatable=False),
     Rule("R06a", CAN_CAN_CU, "XUAT_XU_CHUNG_NHAN",
          "Luật QC Điều 8 khoản 9, Điều 19 khoản 1; Luật TMĐT Điều 24 khoản 4",
@@ -134,13 +138,18 @@ RULES: tuple[Rule, ...] = (
          require=r"(?:khuyên|chỉ định|kê|tin dùng|đang dùng|sử dụng|phân phối|bán|dùng)"),
     Rule("R07", CAN_CAN_CU, "THANH_PHAN_AN_TOAN", "Luật QC Điều 19 khoản 1; Luật TMĐT Điều 24 khoản 4",
          (r"không (?:gây )?kích ứng", r"an toàn tuyệt đối", r"an toàn (?:cho )?(?:mọi|tất cả|cả)",
-          r"(?:ai|da nào|mọi người|người nào) (?:dùng|xài|sử dụng) cũng (?:được|ok)", r"mọi loại da",
-          r"tất cả (?:các )?loại da", r"(?:bà|mẹ) bầu", r"cho con bú",
+          r"(?:ai|da nào|mọi người|người nào) (?:dùng|xài|sử dụng) cũng (?:được|ok)", r"mọi (?:loại|làn) da",
+          r"tất cả (?:các )?(?:loại|làn) da", r"(?:bà|mẹ) bầu", r"cho con bú",
           r"(?:trẻ em|em bé|trẻ sơ sinh) (?:dùng|xài|sử dụng) (?:được|thoải mái)", r"không (?:gây )?(?:hại|độc)",
-          r"không (?:có |chứa )?(?:corticoid|chì|thủy ngân|kim loại nặng)",
+          # guideline v15: naming an absent substance ("không chì, không corticoid") is an ingredient claim, not R07,
+          # even after "đảm bảo"; only "hoàn toàn không…" is
           # guideline v3, v6, v10 ("không hề")
-          r"(?:hoàn toàn không|không bao giờ|không hề) (?:bị |gây )?(?:kích ứng|mỏng đỏ|châm chích|bào mòn|rát|hại|độc|khô căng|khó chịu)"),
-         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc|hoàn toàn không|không bao giờ|không hề)",
+          r"(?:hoàn toàn không|không bao giờ|không hề) (?:bị |gây )?(?:kích ứng|mỏng đỏ|châm chích|bào mòn|rát|hại|độc|khô căng|khó chịu)",
+          # guideline v15: "không … một chút nào"; any body area, unless an exception follows (left to the labels)
+          r"không (?:bị |gây )?(?:kích ứng|châm chích|rát|khô căng|mỏng đỏ|khó chịu)(?:\s+\w+){0,2}\s+(?:một )?(?:chút|tí) nào",
+          r"vùng(?: da)? nào (?:cũng|dùng|xài)(?: cũng)? (?:được|ok)"),
+         require=r"(?:dùng|xài|sử dụng|an toàn|được|vô tư|thoải mái|kích ứng|lành tính|hại|độc|hoàn toàn không|không bao giờ|không hề|chút nào|tí nào)",
+         exclude=r"hầu hết",  # guideline v15: "hầu hết tất cả làn da" is not absolute
          negatable=False),
     Rule("R08", CAN_CAN_CU, "GIA",
          "Luật QC Điều 8 khoản 9, 11; Luật TMĐT Điều 24 khoản 4; NĐ 81/2018 (hợp nhất 55/VBHN-BCT) Điều 10",
@@ -156,7 +165,9 @@ RULES: tuple[Rule, ...] = (
           rf"{NUM} phút (?:cuối|nữa thôi)", r"flash sale", r"khung giờ vàng", r"giờ vàng",
           # guideline v7: a countdown to the end of the code; a gift only for orders placed in the live
           rf"{NUM} (?:giây|phút) nữa(?: \w+){{0,2}} hết (?:mã|quỹ|voucher|deal|ưu đãi|giá|quà|suất)",
-          r"ngoài live (?:là |thì )?(?:không|hông|hổng) (?:có|còn)"),
+          r"ngoài live (?:là |thì )?(?:không|hông|hổng) (?:có|còn)",
+          # guideline v15: "không còn deal như trên live này" contrasts the live with afterwards
+          r"(?:không|hông|hổng) (?:còn|có)(?:\s+\w+){0,5}\s+như (?:trên|trong) live"),
          negatable=False),
     Rule("R10", CAN_CAN_CU, "BAO_HANH_DOI_TRA", "Luật TMĐT Điều 24 khoản 4; Luật QC Điều 8 khoản 9",
          (r"hoàn tiền", r"đổi trả", r"(?:một|1) đổi (?:một|1)", r"bảo hành", r"cam kết",

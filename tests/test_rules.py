@@ -162,6 +162,26 @@ def test_guideline_v14_decisions():
     assert "R01" not in rules_of("giúp làm sạch mụn trên da")
 
 
+def test_guideline_v15_decisions():
+    # Q1: blackheads with any R01 verb are cleansing (R12); with a listed R01 condition they stay R01.
+    assert "R01" not in rules_of("loại bỏ mụn đầu đen mụn cám")
+    assert "R01" in rules_of("loại bỏ nám tàn nhang mụn ẩn")
+    # Q2: the import label as authenticity reassurance.
+    assert "R05" in rules_of("có tem chống hàng giả nhãn phụ tiếng việt đầy đủ thông tin")
+    # Q3: new absolute cues, and two that are not absolute.
+    assert "R03" in rules_of("bảo vệ trọn vẹn hành trình của mình")
+    assert "R03" in rules_of("không thể nào bị nước rửa trôi")
+    assert "R04" in rules_of("đạt được hiệu quả tối ưu")
+    assert "R07" in rules_of("không kích ứng một chút nào")
+    assert "R07" not in rules_of("đảm bảo không chì không corticoid")
+    assert "R07" not in rules_of("hầu hết tất cả làn da đều dùng được")
+    assert "R07" in rules_of("tất cả làn da đều dùng được")
+    # Q6: "như trên live này" is a time limit.
+    assert "R09" in rules_of("không còn deal xinh như trên live này đâu")
+    # Q8: any body area, said alone.
+    assert "R07" in rules_of("vùng da nào cũng được hết")
+
+
 def test_neutral_and_negated_wording_is_left_alone():
     assert match("dung tích năm mươi ml thoa sau toner") == []
     assert "R01" not in rules_of("sản phẩm này không phải là thuốc nha")
