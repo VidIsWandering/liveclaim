@@ -159,7 +159,10 @@ def apply(batch: Path, audit_name: str = "audit_opus.jsonl") -> tuple[dict, list
                 errors.append(f"{where}: no UNSURE span to resolve")
             for s in hit:
                 s["flags"] = [f for f in s["flags"] if f != "UNSURE"]
-                s.setdefault("audit", {"kind": "resolve", "why": a["why"]})
+                if "audit" in s:  # an earlier fix said the doubt was open; show how it was settled
+                    s["audit"]["why"] = f"{s['audit']['why']} | Chốt sau: {a['why']}"
+                else:
+                    s["audit"] = {"kind": "resolve", "why": a["why"]}
         elif kind == "skip":
             skips = {str(i): c for i, c in skip_ranges(lab["skips"]).items()}
             if skips.get(str(u)) != a["old"]:

@@ -43,3 +43,14 @@ def test_a_fix_with_nth_changes_that_occurrence_only(tmp_path):
     labels, errors = apply(batch(tmp_path, [], fixes, [span("R12"), span("R12", 2)]))
     got = [(s.get("nth", 1), s["rules"]) for s in labels["windows"]["2"]["spans"]]
     assert errors == [] and got == [(1, ["R03"]), (2, ["R03"])]
+
+
+def test_a_resolve_after_a_fix_adds_how_the_doubt_was_settled(tmp_path):
+    unsure = span("R12") | {"flags": ["UNSURE"]}
+    fix = {"window": 2, "u": 7, "kind": "fix", "old": "lúc nào cũng căng bóng",
+           "spans": [{k: v for k, v in unsure.items() if k != "u"} | {"why": "giữ UNSURE chờ chốt"}]}
+    resolve = {"window": 2, "u": 7, "kind": "resolve", "why": "chủ dự án chốt Q3"}
+    labels, errors = apply(batch(tmp_path, [], [fix, resolve], [span("R12")]))
+    s = labels["windows"]["2"]["spans"][0]
+    assert errors == [] and s["flags"] == []
+    assert s["audit"]["kind"] == "fix" and s["audit"]["why"].endswith("| Chốt sau: chủ dự án chốt Q3")
