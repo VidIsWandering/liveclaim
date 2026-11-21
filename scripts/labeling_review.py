@@ -1,7 +1,8 @@
 """Build a local HTML page to review labels proposed for a set of labeling windows.
 
     uv run python scripts/labeling_review.py data/labeling/pilot
-    uv run python scripts/labeling_review.py data/labeling/main/b00 [--review all|selective]
+    uv run python scripts/labeling_review.py data/labeling/main/b00 [--review all|selective|audit]
+    uv run python scripts/labeling_review.py data/labeling/main/d01 --review delta --out review_delta.html
 
 Reads <dir>/windows.json (window text, as pushed to Label Studio) and <dir>/claude_labels.json
 (spans with aspect, risk, rules, product, flags, reason and references; skip codes for the other
@@ -9,6 +10,9 @@ utterances; product segments), and writes <dir>/review.html: every utterance wit
 highlighted, the reason for each decision, review controls (kept in the browser), and an appendix
 quoting the guideline sections, the rule table and the legal provisions the rules rest on, read
 from docs/ and legal/text/. The page quotes collected speech, so it stays under data/ (not committed).
+Once scripts/apply_audit.py has written <dir>/audited_labels.json, every mode shows those labels with the
+audit notes. `delta` is for a batch whose Sonnet proposal the owner already reviewed in full: only what the
+audit changed (fix, add, product, drop) is required.
 
 The labels are checked first (coverage, exact span text, known codes, segments covering the window);
 problems are printed and listed at the top of the page. In selective review (the default for a batch
@@ -287,8 +291,10 @@ def review_reason(sp: dict, batch: str, review: str = "selective", bulk: frozens
     corrections, the VI_PHAM spans and the 20% sample; the rule engine is not a reason any more.
     A product change in `bulk` (see bulk_moves) is reviewed once for the whole move."""
     kind = sp.get("audit", {}).get("kind")
-    if review == "audit" and kind in AUDIT_NEED and not (kind == "product" and (sp["audit"]["before"], sp["product"]) in bulk):
+    if review in ("audit", "delta") and kind in AUDIT_NEED and not (kind == "product" and (sp["audit"]["before"], sp["product"]) in bulk):
         return AUDIT_NEED[kind]
+    if review == "delta":  # the owner agreed to everything else in the Sonnet proposal
+        return None
     if "UNSURE" in sp["flags"]:
         return "UNSURE"
     if sp["risk"] == "VI_PHAM":
@@ -314,7 +320,7 @@ def audit_note(sp: dict) -> str:
 
 def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
     windows = json.loads((d / "windows.json").read_text(encoding="utf-8"))
-    audited = (d / "audited_labels.json").exists() and review == "audit"
+    audited = (d / "audited_labels.json").exists()  # "all" too: a full review must see the audited labels
     labels = json.loads((d / ("audited_labels.json" if audited else "claude_labels.json")).read_text(encoding="utf-8"))
     codes = labels["skip_codes"]
     windows = [w for w in windows if (lab := labels["windows"].get(str(w["window"]))) and (lab["spans"] or lab["skips"])]  # not proposed yet: left out
@@ -327,12 +333,12 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
         lab = labels["windows"][k]
         utts = w["utterances"]
         by_u: dict[int, list] = {}
-        moves = bulk_moves(lab["spans"]) if review == "audit" else {}
+        moves = bulk_moves(lab["spans"]) if review in ("audit", "delta") else {}
         for n, s in enumerate(lab["spans"], 1):
             s["id"] = f"W{k}-{n:02d}"
             if not (isinstance(s.get("u"), int) and 0 <= s["u"] < len(utts) and s.get("text") and utts[s["u"]]["text"].count(s["text"]) >= s.get("nth", 1)):
                 continue  # listed in problems; left off the page so the rest still renders
-            s["need"] = review_reason(s, d.name, review, frozenset(moves)) if review in ("selective", "audit") else "all"
+            s["need"] = review_reason(s, d.name, review, frozenset(moves)) if review in ("selective", "audit", "delta") else "all"
             s["badge"] = f' <span class=need>Cần duyệt: {html.escape(s["need"])}</span>' if s["need"] not in (None, "all") else ""
             need_total += bool(s["need"])
             by_u.setdefault(s["u"], []).append(s)
@@ -433,7 +439,7 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
     legend = "".join(f"<tr><td><span class=code>{c}</span></td><td>{html.escape(v[0])}</td><td>{ref_links([v[1]])}</td></tr>"
                      for c, v in codes.items())
     pilot = d.name == "pilot"
-    title = "Duyệt nhãn vòng thử" if pilot else f"Duyệt nhãn đợt {d.name}"
+    title = "Duyệt nhãn vòng thử" if pilot else f"Duyệt phần Opus sửa, đợt {d.name}" if review == "delta" else f"Duyệt nhãn đợt {d.name}"
     nav = "".join(f'<a href="#w{w["window"]}">Đoạn {w["window"]}</a>' for w in windows)
     mode = {"selective": "Duyệt có chọn lọc: chỉ bắt buộc các mục có nhãn <span class=need>Cần duyệt</span> "
                          f"({need_total} mục); các span khác có thể bỏ qua, nhưng ghi lại nếu thấy sai.",
@@ -441,11 +447,16 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
                      f"({need_total} mục): chỗ Claude sửa hay thêm (có ghi nhãn Sonnet đề xuất trước đó), span VI_PHAM, "
                      "câu bị bỏ qua mà rule engine thấy dấu hiệu, và mẫu ngẫu nhiên 20% các span Claude đồng ý, dùng để đo "
                      "tỷ lệ sai còn sót. Các span khác có thể bỏ qua, nhưng ghi lại nếu thấy sai.",
+            "delta": "Lần trước bạn đã duyệt toàn bộ bản đề xuất của Claude Sonnet. Trang này là nhãn cuối, sau khi Claude Opus "
+                     "kiểm tra và áp guideline v15. Chỉ bắt buộc các mục có nhãn <span class=need>Cần duyệt</span> "
+                     f"({need_total} mục): chỗ Opus sửa, thêm, đổi sản phẩm hay bỏ so với bản bạn đã duyệt. Dòng Claude Opus "
+                     "ghi bản Sonnet trước đó. Ở mỗi mục, hai bản khác nhau: chọn <b>Đồng ý</b> nếu bản đang hiện (của Opus) đúng, "
+                     "<b>Cần sửa</b> nếu bản Sonnet hay một cách khác đúng, và ghi rõ vào ô ghi chú. Các span khác giữ như bạn đã duyệt.",
             }.get(review, "Duyệt toàn bộ: mọi span đều cần chọn.")
     prob = ("<div class=prob><b>Kiểm tra tự động thấy vấn đề, tôi sẽ sửa trước khi dùng nhãn:</b><ul>"
             + "".join(f"<li>{html.escape(x)}</li>" for x in problems) + "</ul></div>") if problems else ""
     page = TEMPLATE.format(
-        title=title, nav=nav, key="liveclaim-pilot-review-v1" if pilot else f"liveclaim-review-{d.name}", mode=mode, problems=prob,
+        title=title, nav=nav, key="liveclaim-pilot-review-v1" if pilot else f"liveclaim-review-{d.name}" + ("-delta" if review == "delta" else ""), mode=mode, problems=prob,
         annotator=html.escape(labels["annotator"]), spans=totals["spans"], vp=totals["VI_PHAM"], cc=totals["CAN_CAN_CU"],
         kr=totals["KHONG_RUI_RO"], unsure=totals["UNSURE"], utts=sum(len(w["utterances"]) for w in windows),
         findings=find_html, legend=legend, body="\n".join(body), appendix="\n".join(appendix))
@@ -540,15 +551,16 @@ paint();
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("dir", type=Path)
-    ap.add_argument("--review", choices=["all", "selective", "audit"],
+    ap.add_argument("--review", choices=["all", "selective", "audit", "delta"],
                     help="default: audit when <dir>/audited_labels.json exists (scripts/apply_audit.py), "
                          "else selective when every window of the batch is a train window, else all")
+    ap.add_argument("--out", default="review.html", help="file name inside <dir>")
     args = ap.parse_args()
     windows = json.loads((args.dir / "windows.json").read_text(encoding="utf-8"))
     review = args.review or ("audit" if (args.dir / "audited_labels.json").exists()
                              else "selective" if all(w.get("split") == "train" for w in windows) else "all")
     page, problems = build(args.dir, review)
-    out = args.dir / "review.html"
+    out = args.dir / args.out
     out.write_text(page, encoding="utf-8")
     for x in problems:
         print("problem:", x)
