@@ -28,6 +28,8 @@
   .text { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
   .ctx, .prop { grid-column: 2; font-size: 13px; color: var(--mute); }
   .prop.unsure { color: var(--warn); }
+  .prop.changed { color: var(--ink); font-weight: 600; }
+  .prop.changed::before { content: "≠ "; color: var(--warn); }
   .controls { grid-column: 2; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .controls button.on { background: var(--pick); border-color: var(--accent); font-weight: 600; }
   .controls input { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; flex: 1; min-width: 120px; background: transparent; color: inherit; }
@@ -57,7 +59,7 @@
   <p><b>Sản phẩm</b>: mã được nhắc, kể cả nhắc ngầm ("em số ba", "cái chai xanh", hỏi ngay khi sản phẩm đang được giới thiệu), không thì NONE.
   <kbd>n</kbd> NONE · <kbd>g</kbd> sản phẩm đang ghim · <kbd>d</kbd> sản phẩm của đoạn (lớp B) · <kbd>p</kbd> chọn mã khác.</p>
   <p><kbd>Enter</kbd> lưu và sang bình luận kế · <kbd>j</kbd>/<kbd>k</kbd> hoặc <kbd>↓</kbd>/<kbd>↑</kbd> di chuyển · <kbd>c</kbd> ghi chú.
-  Tập train và dev có đề xuất của Claude Haiku, chọn sẵn; tập test gán từ đầu, không có đề xuất.</p>
+  Tập train và dev có đề xuất của Claude Haiku; ở dev và mẫu train, Claude Opus đã kiểm duyệt trước và nhãn của Claude được chọn sẵn. Dòng <b>≠ Claude sửa</b> là chỗ Claude khác Haiku: xem kỹ, vì đó là chỗ hai bên bất đồng. Chỗ hai bên cùng gán vẫn có thể cùng sai. Tập test gán từ đầu, không có đề xuất.</p>
 </details>
 <div id="layout">
   <main id="rows"></main>
@@ -68,9 +70,9 @@ const NAMES = {HOI_THONG_TIN: "1 Hỏi thông tin", Y_DINH_MUA: "2 Muốn mua", 
 let data, rows = [], current = 0;
 const $ = id => document.getElementById(id);
 
-function state(r) {  // what the row shows: the saved label, else the proposal, else nothing
+function state(r) {  // what the row shows: the saved label, else Claude's audit, else Haiku's proposal, else nothing
   if (!r.edit) {
-    const s = r.saved || r.proposal || {};
+    const s = r.saved || r.audit || r.proposal || {};
     r.edit = {intent: s.intent || null, product: s.product || "NONE", note: (r.saved && r.saved.note) || ""};
   }
   return r.edit;
@@ -106,7 +108,10 @@ function render() {
     div.className = "row" + (r.saved ? " done" : "");
     div.onclick = () => focusRow(i);
     const said = r.said.length ? `người bán: "${esc(r.said.join(" / "))}"` : "chưa có lời người bán";
-    const prop = r.proposal ? `<div class="prop${r.proposal.unsure ? " unsure" : ""}">Haiku: ${r.proposal.intent} · ${r.proposal.product}${r.proposal.unsure ? " · chưa chắc" : ""}${r.proposal.why ? " · " + esc(r.proposal.why) : ""}</div>` : "";
+    const line = (who, p, cls) => `<div class="prop${cls}${p.unsure ? " unsure" : ""}">${who}: ${p.intent} · ${p.product}${p.unsure ? " · chưa chắc" : ""}${p.why ? " · " + esc(p.why) : ""}</div>`;
+    const a = r.audit, h = r.proposal;
+    const changed = a && h && (a.intent !== h.intent || a.product !== h.product);
+    const prop = (a ? line(changed ? "Claude sửa" : "Claude đồng ý", a, changed ? " changed" : "") : "") + (h && (!a || changed || h.why) ? line("Haiku", h, "") : "");
     const copies = r.copies ? ` <span class="time">×${r.copies + 1} trong 2 phút</span>` : "";
     div.innerHTML = `<div class="time">${r.time}</div><div class="text">${esc(r.text)}${copies}</div>
       <div class="ctx">ghim ${r.pin || "-"}${r.segment ? " · đoạn " + r.segment : ""} · ${said}</div>${prop}

@@ -3,6 +3,8 @@
     uv run python scripts/layer_c.py sample [--extra train=1600 dev=270 test=410]
     uv run python scripts/layer_c.py brief train 1    # data/labeling/layer_c/train_01.txt: one proposal run
     uv run python scripts/layer_c.py check train 1    # validate proposals_train_01.jsonl
+    uv run python scripts/layer_c.py audit-brief dev 1    # audit_dev_01.txt: comments the owner reviews, with Haiku's label
+    uv run python scripts/layer_c.py audit-check dev 1    # validate audit_dev_01.jsonl
     uv run python scripts/layer_c.py serve            # labeling and review page on http://localhost:28098
     uv run python scripts/layer_c.py status
 
@@ -18,7 +20,9 @@ is labeled by hand from scratch, without a proposal (docs/02-du-lieu.md §5.8). 
 
 The owner reviews all of dev but only a fixed 20% of train (decided 24/11/2026): that sample measures how often Haiku
 is wrong, and the other train proposals stay as silver labels until the measured error says they need a review.
-`status` prints the sample's agreement with a 95% interval.
+`status` prints the sample's agreement with a 95% interval. Before the owner reviews, Claude Opus audits the comments the
+owner will see (dev and the train sample, decided 24/11/2026): the page then shows Claude's label, with Haiku's beside
+it where they differ. The sample's error rate is still Haiku's, since the owner's label is compared to Haiku's.
 """
 
 import argparse
@@ -51,6 +55,7 @@ REPEAT_MS = 120_000
 BRIEF_SIZE = 150
 PORT = 28098
 SAMPLE_SHARE = 0.2
+AUDIT_SIZE = 135
 
 
 def mmss(ms: int) -> str:
@@ -244,6 +249,46 @@ def segments() -> dict[str, list]:
 def brief(fold: str, n: int) -> Path:
     """The text a proposal run reads: per session the catalog, then each comment with what the seller just said."""
     items = runs(fold)[n - 1]
+    out = WORK / f"{fold}_{n:02d}.txt"
+    out.write_text(render(items), encoding="utf-8")
+    print(f"{out}: {len(items)} comments from {len({r['session_id'] for r in items})} sessions "
+          f"(run {n} of {len(runs(fold))})")
+    return out
+
+
+def audit_runs(fold: str) -> list[list[dict]]:
+    """The comments the owner reviews (all of dev, the train sample), in runs of about AUDIT_SIZE, never splitting a
+    session; fixed by the items and the sample, so a run can be redone."""
+    items = load_items()
+    keep = train_sample(items) if fold == "train" else {r["id"] for r in items if r["split"] == fold}
+    chosen = [r for r in items if r["id"] in keep]
+    target = len(chosen) / max(1, math.ceil(len(chosen) / AUDIT_SIZE))  # even runs
+    out: list[list[dict]] = [[]]
+    for sid in sorted(dict.fromkeys(r["session_id"] for r in chosen)):
+        group = sorted((r for r in chosen if r["session_id"] == sid), key=lambda r: r["t_ms"])
+        if out[-1] and len(out[-1]) + len(group) / 2 > target:
+            out.append([])
+        out[-1] += group
+    return [r for r in out if r]
+
+
+def audit_brief(fold: str, n: int) -> Path:
+    """The text an audit run reads: the proposal brief of these comments, each with Haiku's label."""
+    items, props = audit_runs(fold)[n - 1], proposals()
+
+    def haiku(r: dict) -> str:
+        p = props[r["id"]]
+        return (f"\n  HAIKU: {p['intent']} · {p['product']}" + (" · chưa chắc" if p.get("unsure") else "")
+                + (f" · {p['why']}" if p.get("why") else ""))
+    out = WORK / f"audit_{fold}_{n:02d}.txt"
+    out.write_text(render(items, haiku), encoding="utf-8")
+    print(f"{out}: {len(items)} comments from {len({r['session_id'] for r in items})} sessions "
+          f"(run {n} of {len(audit_runs(fold))})")
+    return out
+
+
+def render(items: list[dict], note=lambda r: "") -> str:
+    """Per session the catalog, then each comment with the pinned card, the layer B product and the seller's speech."""
     segs = segments()
     lines = []
     for sid in dict.fromkeys(r["session_id"] for r in items):
@@ -258,19 +303,15 @@ def brief(fold: str, n: int) -> Path:
             ctx = f"ghim {pinned_at(cat, r['t_ms']) or '-'}" + (f" | đoạn {seg}" if seg else "")
             many = f" (gõ lại {len(r['copies'])} lần trong 2 phút)" if r["copies"] else ""
             lines.append(f"[{r['id']}] {mmss(r['t_ms'])} | {ctx}\n  người bán vừa nói: \"{said}\"\n"
-                         f"  BÌNH LUẬN: \"{r['text']}\"{many}")
+                         f"  BÌNH LUẬN: \"{r['text']}\"{many}{note(r)}")
         lines.append("")
-    out = WORK / f"{fold}_{n:02d}.txt"
-    out.write_text("\n".join(lines), encoding="utf-8")
-    print(f"{out}: {len(items)} comments from {len({r['session_id'] for r in items})} sessions "
-          f"(run {n} of {len(runs(fold))})")
-    return out
+    return "\n".join(lines)
 
 
-def check(fold: str, n: int) -> bool:
-    items = {r["id"]: r for r in runs(fold)[n - 1]}
+def check(fold: str, n: int, audit: bool = False) -> bool:
+    items = {r["id"]: r for r in (audit_runs(fold) if audit else runs(fold))[n - 1]}
     codes = {sid: {p["code"] for p in catalog(sid)["products"]} for sid in {r["session_id"] for r in items.values()}}
-    path = WORK / f"proposals_{fold}_{n:02d}.jsonl"
+    path = WORK / (f"audit_{fold}_{n:02d}.jsonl" if audit else f"proposals_{fold}_{n:02d}.jsonl")
     seen, problems = set(), []
     for i, line in enumerate(path.open(encoding="utf-8") if path.exists() else [], start=1):
         try:
@@ -290,7 +331,7 @@ def check(fold: str, n: int) -> bool:
         seen.add(p.get("id"))
     missing = [k for k in items if k not in seen]
     if missing:
-        problems.append(f"{len(missing)} comments without a proposal, first {missing[0]}")
+        problems.append(f"{len(missing)} comments without a {'label' if audit else 'proposal'}, first {missing[0]}")
     print("\n".join(problems) if problems else f"OK: {len(items)} comments")
     return not problems
 
@@ -304,6 +345,15 @@ def proposals() -> dict[str, dict]:
     return out
 
 
+def audits() -> dict[str, dict]:
+    out = {}
+    for path in sorted(WORK.glob("audit_*.jsonl")):
+        for line in path.open(encoding="utf-8"):
+            a = json.loads(line)
+            out[a["id"]] = a
+    return out
+
+
 def saved() -> dict[str, dict]:
     out = {}
     for line in LABELS.open(encoding="utf-8") if LABELS.exists() else []:
@@ -313,7 +363,7 @@ def saved() -> dict[str, dict]:
 
 
 def page_data() -> dict:
-    items, props, done, segs = load_items(), proposals(), saved(), segments()
+    items, props, done, segs, checked = load_items(), proposals(), saved(), segments(), audits()
     sample = train_sample(items)
     sessions = {}
     for r in items:
@@ -333,6 +383,7 @@ def page_data() -> dict:
                      "pin": pinned_at(s["cat"], r["t_ms"]),
                      "segment": next((c for a, b, c in segs.get(r["window_id"], []) if a <= r["t_ms"] < b), None),
                      "proposal": p and {k2: p.get(k2) for k2 in ("intent", "product", "unsure", "why")},
+                     "audit": (a := checked.get(r["id"])) and {k2: a.get(k2) for k2 in ("intent", "product", "unsure", "why")},
                      "sample": r["id"] in sample, "saved": done.get(r["id"])})
     return {"intents": INTENTS, "rows": rows,
             "sessions": {k: {"split": v["split"], "group": v["group"], "products": v["products"]}
@@ -376,8 +427,19 @@ def serve() -> None:
 
 
 def status() -> None:
-    items, props, done = load_items(), proposals(), saved()
+    items, props, done, checked = load_items(), proposals(), saved(), audits()
     sample = train_sample(items)
+    for fold in ("dev", "train"):
+        ids = [r["id"] for run in audit_runs(fold) for r in run]
+        a = [i for i in ids if i in checked]
+        if a:
+            moved = sum((checked[i]["intent"], checked[i]["product"]) != (props[i]["intent"], props[i]["product"]) for i in a)
+            line = f"audit {fold}: {len(a)}/{len(ids)} audited, Claude changed Haiku on {moved}"
+            seen = [i for i in a if i in done]
+            if seen:
+                same = sum((done[i]["intent"], done[i]["product"]) == (checked[i]["intent"], checked[i]["product"]) for i in seen)
+                line += f"; owner kept Claude's label on {same}/{len(seen)}"
+            print(line)
     reviewed = [i for i in sample if i in done and i in props]
     if reviewed:
         for field in ("intent", "product"):
@@ -407,7 +469,7 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("sample")
     p.add_argument("--extra", nargs="*", default=[], help="split=count from outside the labeled windows")
-    for name in ("brief", "check"):
+    for name in ("brief", "check", "audit-brief", "audit-check"):
         p = sub.add_parser(name)
         p.add_argument("fold", choices=("train", "dev"))
         p.add_argument("n", type=int)
@@ -420,6 +482,10 @@ def main() -> None:
         brief(args.fold, args.n)
     elif args.cmd == "check":
         raise SystemExit(0 if check(args.fold, args.n) else 1)
+    elif args.cmd == "audit-brief":
+        audit_brief(args.fold, args.n)
+    elif args.cmd == "audit-check":
+        raise SystemExit(0 if check(args.fold, args.n, audit=True) else 1)
     elif args.cmd == "serve":
         serve()
     else:
