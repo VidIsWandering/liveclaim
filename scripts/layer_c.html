@@ -43,6 +43,7 @@
   <select id="split" aria-label="Tập"></select>
   <select id="session" aria-label="Phiên"></select>
   <label><input type="checkbox" id="todo"> chỉ bình luận chưa lưu</label>
+  <label title="Train chỉ duyệt mẫu 20% để đo tỷ lệ Haiku sai; phần còn lại giữ đề xuất Haiku (nhãn silver)"><input type="checkbox" id="sample" checked> train: chỉ mẫu 20%</label>
   <span id="progress"></span>
 </header>
 <div id="saveError">Không lưu được. Kiểm tra server (<code>scripts/layer_c.py serve</code>) rồi lưu lại.</div>
@@ -75,15 +76,19 @@ function state(r) {  // what the row shows: the saved label, else the proposal, 
   return r.edit;
 }
 
+function shown(r) {  // train shows only the 20% sample unless the box is cleared
+  return r.split !== "train" || !$("sample").checked || r.sample;
+}
+
 function sessionsOf(split) {
-  return Object.keys(data.sessions).filter(s => data.sessions[s].split === split);
+  return Object.keys(data.sessions).filter(s => data.sessions[s].split === split && data.rows.some(r => r.session === s && shown(r)));
 }
 
 function fillSessions() {
   const split = $("split").value, keep = $("session").value;
   $("session").innerHTML = "";
   for (const s of sessionsOf(split)) {
-    const all = data.rows.filter(r => r.session === s), done = all.filter(r => r.saved).length;
+    const all = data.rows.filter(r => r.session === s && shown(r)), done = all.filter(r => r.saved).length;
     const o = new Option(`${s} · ${data.sessions[s].group} · ${done}/${all.length}`, s);
     $("session").add(o);
   }
@@ -92,7 +97,7 @@ function fillSessions() {
 
 function render() {
   const s = $("session").value;
-  rows = data.rows.filter(r => r.session === s && (!$("todo").checked || !r.saved));
+  rows = data.rows.filter(r => r.session === s && shown(r) && (!$("todo").checked || !r.saved));
   const products = data.sessions[s].products;
   $("catalog").innerHTML = products.map(([c, n]) => `<li><b>${c}</b> ${esc(n)}</li>`).join("");
   $("rows").innerHTML = "";
@@ -124,8 +129,9 @@ function render() {
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c])); }
 
 function progress() {
-  const split = $("split").value, all = data.rows.filter(r => r.split === split);
-  $("progress").textContent = `${split}: đã lưu ${all.filter(r => r.saved).length}/${all.length}`;
+  const split = $("split").value, all = data.rows.filter(r => r.split === split && shown(r));
+  const what = split === "train" && $("sample").checked ? "train (mẫu 20%)" : split;
+  $("progress").textContent = `${what}: đã lưu ${all.filter(r => r.saved).length}/${all.length}`;
 }
 
 function focusRow(i) {
@@ -192,9 +198,11 @@ document.addEventListener("keydown", ev => {
 (async () => {
   data = await (await fetch("/data")).json();
   for (const s of ["train", "dev", "test"]) if (data.rows.some(r => r.split === s)) $("split").add(new Option(s, s));
+  if (data.rows.some(r => r.split === "dev")) $("split").value = "dev";  // dev first: it is reviewed in full
   $("split").onchange = () => { fillSessions(); render(); };
   $("session").onchange = render;
   $("todo").onchange = render;
+  $("sample").onchange = () => { fillSessions(); render(); };
   fillSessions();
   render();
 })();

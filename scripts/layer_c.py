@@ -15,12 +15,18 @@ item lists its `copies`. Comment ids are `<session_id>:<line of events.jsonl.gz>
 so the streaming T5 can be scored on them. Train and dev get a proposal from Claude Haiku that the owner reviews; test
 is labeled by hand from scratch, without a proposal (docs/02-du-lieu.md §5.8). Every save on the page is appended to
 `labels.jsonl`; the last line of a comment wins.
+
+The owner reviews all of dev but only a fixed 20% of train (decided 24/11/2026): that sample measures how often Haiku
+is wrong, and the other train proposals stay as silver labels until the measured error says they need a review.
+`status` prints the sample's agreement with a 95% interval.
 """
 
 import argparse
 import bisect
 import gzip
+import hashlib
 import json
+import math
 import re
 import time
 import unicodedata
@@ -44,6 +50,7 @@ PER_WINDOW = 50
 REPEAT_MS = 120_000
 BRIEF_SIZE = 150
 PORT = 28098
+SAMPLE_SHARE = 0.2
 
 
 def mmss(ms: int) -> str:
@@ -142,6 +149,23 @@ def sample(extra: dict[str, int]) -> None:
 
 def load_items() -> list[dict]:
     return [json.loads(line) for line in ITEMS.open(encoding="utf-8")]
+
+
+def train_sample(items: list[dict]) -> set[str]:
+    """The fixed 20% of train comments the owner reviews: the first by a hash of the id, so the draw is random,
+    repeatable, and unchanged by later edits to other items."""
+    train = sorted((r["id"] for r in items if r["split"] == "train"),
+                   key=lambda i: hashlib.sha256(f"layer-c-sample:{i}".encode()).hexdigest())
+    return set(train[:round(len(train) * SAMPLE_SHARE)])
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% interval of a proportion k/n."""
+    if not n:
+        return 0.0, 1.0
+    p, d = k / n, 1 + z * z / n
+    mid, half = (p + z * z / (2 * n)) / d, z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, mid - half), min(1.0, mid + half)
 
 
 def runs(fold: str) -> list[list[dict]]:
@@ -290,6 +314,7 @@ def saved() -> dict[str, dict]:
 
 def page_data() -> dict:
     items, props, done, segs = load_items(), proposals(), saved(), segments()
+    sample = train_sample(items)
     sessions = {}
     for r in items:
         if r["session_id"] not in sessions:
@@ -308,7 +333,7 @@ def page_data() -> dict:
                      "pin": pinned_at(s["cat"], r["t_ms"]),
                      "segment": next((c for a, b, c in segs.get(r["window_id"], []) if a <= r["t_ms"] < b), None),
                      "proposal": p and {k2: p.get(k2) for k2 in ("intent", "product", "unsure", "why")},
-                     "saved": done.get(r["id"])})
+                     "sample": r["id"] in sample, "saved": done.get(r["id"])})
     return {"intents": INTENTS, "rows": rows,
             "sessions": {k: {"split": v["split"], "group": v["group"], "products": v["products"]}
                          for k, v in sessions.items()}}
@@ -352,6 +377,14 @@ def serve() -> None:
 
 def status() -> None:
     items, props, done = load_items(), proposals(), saved()
+    sample = train_sample(items)
+    reviewed = [i for i in sample if i in done and i in props]
+    if reviewed:
+        for field in ("intent", "product"):
+            kept = sum(done[i][field] == props[i][field] for i in reviewed)
+            lo, hi = wilson(len(reviewed) - kept, len(reviewed))
+            print(f"train sample: Haiku's {field} changed on {len(reviewed) - kept}/{len(reviewed)} of {len(sample)} "
+                  f"(95% interval {lo:.1%}-{hi:.1%})")
     for fold in ("train", "dev", "test"):
         part = [r for r in items if r["split"] == fold]
         if not part:
