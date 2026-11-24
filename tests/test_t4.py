@@ -53,12 +53,16 @@ def test_empty_or_truncated_reply_is_an_error():
         parse_reply('{"reason": "có dấ')
 
 
-def test_the_higher_level_wins():
+def test_the_higher_level_wins_but_a_violation_needs_the_vote():
     assert combine("CAN_CAN_CU", "VI_PHAM") == "VI_PHAM"
-    assert combine("VI_PHAM", "KHONG_RUI_RO") == "VI_PHAM"
+    assert combine("VI_PHAM", "VI_PHAM") == "VI_PHAM"
+    assert combine("VI_PHAM", "KHONG_RUI_RO") == "CAN_CAN_CU"
+    assert combine("VI_PHAM", "CAN_CAN_CU") == "CAN_CAN_CU"
     assert combine("KHONG_RUI_RO", "CAN_CAN_CU") == "CAN_CAN_CU"
+    assert combine("CAN_CAN_CU", "KHONG_RUI_RO") == "CAN_CAN_CU"
     assert combine(None, "KHONG_RUI_RO") == "KHONG_RUI_RO"
-    assert combine("VI_PHAM", None) == "VI_PHAM"
+    assert combine("VI_PHAM", None) == "VI_PHAM"  # no precedents to disagree
+    assert combine(None, None) == "CAN_CAN_CU"
 
 
 def test_template_names_the_nearest_precedent():

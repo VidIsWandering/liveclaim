@@ -1,8 +1,8 @@
 """Evaluate T4 on the held-out channels (docs/05-danh-gia.md): level and citations, then sample explanations.
 
     uv run python scripts/t4_eval.py --no-llm
-    uv run python scripts/t4_eval.py --no-llm --dev       # dev spans against every train precedent (provisional
-                                                          # while dev is unreviewed; run scripts/t2_eval.py first)
+    uv run python scripts/t4_eval.py --no-llm --dev       # reviewed dev spans against every train precedent
+                                                          # (run scripts/t2_eval.py --set dev first)
     uv run python scripts/t4_eval.py --url http://localhost:28090 --per-class 4     # explanations for hand rating
 
 Precedents are the reviewed claims of the train channels. Claims come from the seven held-out channels, on gold
@@ -25,6 +25,7 @@ from liveclaim.dataset.claims import SPLIT, load_windows, val_channels
 from liveclaim.embed import Embedder
 from liveclaim.legal import RULE_CHUNKS, load_chunks
 from liveclaim.t4 import (
+    ORDER,
     RISKS,
     Precedent,
     articles_of,
@@ -98,13 +99,15 @@ def main() -> None:
         return [Precedent(past[i]["text"], past[i]["risk"], past[i]["rules"], float(scores[i]), "label", past[i]["why"])
                 for i in np.argsort(-scores)[:NEIGHBOURS]]
 
-    print(len(held), "dev claims (provisional)," if args.dev else "held-out claims,", len(past), "precedents")
+    print(len(held), "dev claims," if args.dev else "held-out claims,", len(past), "precedents")
     t2 = t2_on_gold(Path("data/derived/t2_eval_dev_predictions.jsonl")) if args.dev else t2_on_gold()
     known = [c for c in held if " ".join(words_of(c["text"])) in t2]
     report("T2", [(c["risk"], t2[" ".join(words_of(c["text"]))]) for c in known])
     report("Precedent vote (7, e5-small)", [(c["risk"], vote(neighbours(c["text"]))[0]) for c in held])
     both = [(c, t2[" ".join(words_of(c["text"]))], neighbours(c["text"])) for c in known]
-    report("Higher of T2 and the vote", [(c["risk"], combine(level, vote(near)[0])) for c, level, near in both])
+    report("Higher of T2 and the vote", [(c["risk"], max((r for r in (level, vote(near)[0]) if r), key=ORDER.get,
+                                                           default="CAN_CAN_CU")) for c, level, near in both])
+    report("Deployed: higher, VI_PHAM needs the vote", [(c["risk"], combine(level, vote(near)[0])) for c, level, near in both])
     agreed = [(c, level) for c, level, near in both if level == vote(near)[0]]
     print(f"T2 and the vote agree on {len(agreed)}/{len(both)}, right "
           f"{sum(c['risk'] == level for c, level in agreed) / len(agreed):.3f}")

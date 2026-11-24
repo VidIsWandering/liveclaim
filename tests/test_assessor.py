@@ -72,7 +72,8 @@ def test_the_legal_basis_goes_out_before_the_llm_is_asked():
     assessor, _ = make(near, lambda system, user: calls.append(user) or "x")
     out = assessor.assess(ALERT)
     assert calls == [] and out["source"] == "pending" and out["drafted_ms"] is None
-    assert out["risk"] == "VI_PHAM" and out["agree"] is False
+    # T2 says VI_PHAM alone: the alert stands, but a violation needs the precedents' vote
+    assert out["risk"] == "CAN_CAN_CU" and out["t2_risk"] == "VI_PHAM" and out["agree"] is False
     assert [a["id"] for a in out["articles"]] == ["nd-342-2025-ndcp:D4:K2"]
 
 

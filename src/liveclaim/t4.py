@@ -5,7 +5,9 @@ channels (07/11/2026): Qwen3-VL-4B deciding by itself with precedents reached ma
 CAN_CAN_CU claims as violations, and its citations fit a reviewed rule 65% of the time. T2 reaches 0.80, a vote of
 seven precedents 0.81, and the higher of the two 0.815 with VI_PHAM precision and recall both 0.81; articles from
 the precedents' rules fit 88% of the time. When T2 and the vote agree they are right 90% of the time, so their
-agreement goes to the moderator as a confidence signal.
+agreement goes to the moderator as a confidence signal. On the reviewed dev channels (24/11/2026) T2's VI_PHAM
+precision fell to 0.50 and the higher of the two to 0.674 against the vote's 0.728, so a violation now needs the
+vote (`combine`): 0.725 on dev, 0.795 on val.
 
 Matching spoken claims against spoken claims works where matching them against law text does not (docs/03-ai.md).
 The articles' verbatim text sits in a fixed prompt prefix, which llama.cpp keeps in its cache. All law text comes
@@ -93,9 +95,17 @@ def template_reason(risk: str, near: list[Precedent]) -> str:
 
 
 def combine(t2_risk: str | None, voted: str | None) -> str:
-    """The higher of the two levels: a missed violation costs more than a dismissed flag."""
+    """The higher of the two levels, except that a violation needs the precedents' vote when there is one.
+
+    On the reviewed dev channels (24/11/2026) T2's VI_PHAM calls that the vote did not share were right 1 time in 8,
+    those both made 6 in 6. Q3 still raises its HIGH alert from T2 alone, so no alert is lost: such an alert is
+    assessed CAN_CAN_CU, and the dashboard shows the two disagree and asks for a close look.
+    """
     known = [r for r in (t2_risk, voted) if r]
-    return max(known, key=ORDER.get) if known else "CAN_CAN_CU"
+    if not known:
+        return "CAN_CAN_CU"
+    risk = max(known, key=ORDER.get)
+    return "CAN_CAN_CU" if risk == "VI_PHAM" and voted not in (None, "VI_PHAM") else risk
 
 
 def vote(precedents: list[Precedent], k: int = 7) -> tuple[str | None, list[str]]:

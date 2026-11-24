@@ -3,8 +3,8 @@
 A Kafka consumer rather than a call from Spark: an LLM call takes tens of seconds on this CPU and would hold a whole
 micro-batch. The alert reaches the dashboard at once, its assessment follows, and Kafka is the queue.
 
-For each alert the nearest precedents give a vote and rules. The level is the higher of T2's and the vote, and the
-articles follow the rules (`liveclaim.t4` has the numbers behind this). That assessment goes out at once. A close
+For each alert the nearest precedents give a vote and rules. The level is the higher of T2's and the vote, except
+that VI_PHAM needs the vote (a HIGH alert from T2 alone is assessed CAN_CAN_CU), and the articles follow the rules (`liveclaim.t4` has the numbers behind this). That assessment goes out at once. A close
 precedent (cosine 0.92: 10.5% of claims, level right 0.89) also gives its wording. Otherwise the LLM writes one
 sentence when a moderator asks for it on lc.draft_request (DRAFT_MODE=on_demand, the default since 10/11: the
 assessment goes out as `on_request`), or for every alert (DRAFT_MODE=all: `pending`, and a second consumer of
