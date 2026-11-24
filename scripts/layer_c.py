@@ -37,6 +37,8 @@ import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from liveclaim.collector.comments import CommentFilter
+
 ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 REGISTRY = Path("dataset/windows.json")
 SPLIT = Path("dataset/split.json")
@@ -63,8 +65,10 @@ def mmss(ms: int) -> str:
 
 
 def comments(session_id: str) -> list[dict]:
-    """Every non-empty comment of a session: id, session time, text."""
+    """Every non-empty comment of a session made during the recording (no backlog, no resent copy): id, session
+    time, text."""
     started = json.loads((ARCHIVE / session_id / "manifest.json").read_text(encoding="utf-8"))["started_ms"]
+    chats = CommentFilter(started)
     out = []
     with gzip.open(ARCHIVE / session_id / "events.jsonl.gz", "rt", encoding="utf-8") as f:
         for i, line in enumerate(f):
@@ -72,7 +76,7 @@ def comments(session_id: str) -> list[dict]:
                 continue
             rec = json.loads(line)
             text = ((rec.get("data") or {}).get("content") or "").strip()
-            if rec["method"] == CHAT and text:
+            if rec["method"] == CHAT and not chats.skip(rec.get("data") or {}) and text:
                 out.append({"id": f"{session_id}:{i}", "t_ms": rec["recv_ms"] - started, "text": text})
     return out
 
@@ -258,10 +262,16 @@ def brief(fold: str, n: int) -> Path:
 
 def audit_runs(fold: str) -> list[list[dict]]:
     """The comments the owner reviews (all of dev, the train sample), in runs of about AUDIT_SIZE, never splitting a
-    session; fixed by the items and the sample, so a run can be redone."""
+    session. Once a run's brief is written, the run keeps its comments (those still in the items), as in `runs`."""
     items = load_items()
+    by_id = {r["id"]: r for r in items}
+    fixed = [[by_id[i] for i in re.findall(r"^\[([^\]]+)\] ", b.read_text(encoding="utf-8"), flags=re.MULTILINE)
+              if i in by_id] for b in sorted(WORK.glob(f"audit_{fold}_[0-9][0-9].txt"))]
+    briefed = {r["id"] for run in fixed for r in run}
     keep = train_sample(items) if fold == "train" else {r["id"] for r in items if r["split"] == fold}
-    chosen = [r for r in items if r["id"] in keep]
+    chosen = [r for r in items if r["id"] in keep and r["id"] not in briefed]
+    if not chosen:
+        return fixed
     target = len(chosen) / max(1, math.ceil(len(chosen) / AUDIT_SIZE))  # even runs
     out: list[list[dict]] = [[]]
     for sid in sorted(dict.fromkeys(r["session_id"] for r in chosen)):
@@ -269,11 +279,15 @@ def audit_runs(fold: str) -> list[list[dict]]:
         if out[-1] and len(out[-1]) + len(group) / 2 > target:
             out.append([])
         out[-1] += group
-    return [r for r in out if r]
+    return fixed + [r for r in out if r]
 
 
 def audit_brief(fold: str, n: int) -> Path:
     """The text an audit run reads: the proposal brief of these comments, each with Haiku's label."""
+    stale = WORK / f"audit_{fold}_{n:02d}.txt"
+    if n == 1 and stale.exists() and not (WORK / f"audit_{fold}_01.jsonl").exists():
+        for old in WORK.glob(f"audit_{fold}_[0-9][0-9].txt"):  # no run has used them: cut the runs again
+            old.unlink()
     items, props = audit_runs(fold)[n - 1], proposals()
 
     def haiku(r: dict) -> str:
@@ -320,6 +334,8 @@ def check(fold: str, n: int, audit: bool = False) -> bool:
             problems.append(f"line {i}: not JSON")
             continue
         r = items.get(p.get("id"))
+        if r is None and p.get("id") in dropped():
+            continue  # a comment dropped from the items after this file was written
         if r is None:
             problems.append(f"line {i}: unknown id {p.get('id')}")
         elif p["id"] in seen:
@@ -334,6 +350,11 @@ def check(fold: str, n: int, audit: bool = False) -> bool:
         problems.append(f"{len(missing)} comments without a {'label' if audit else 'proposal'}, first {missing[0]}")
     print("\n".join(problems) if problems else f"OK: {len(items)} comments")
     return not problems
+
+
+def dropped() -> set[str]:
+    """Comments removed from the items after sampling (24/11/2026: TikTok's resent and backlog comments)."""
+    return {i for path in WORK.glob("dropped_*.json") for i in json.loads(path.read_text(encoding="utf-8"))}
 
 
 def proposals() -> dict[str, dict]:

@@ -22,6 +22,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from liveclaim.collector.comments import CommentFilter
 from liveclaim.collector.products import POP, product_mentions
 from liveclaim.collector.report import CHAT, SHOPPING, pop_change
 
@@ -68,6 +69,7 @@ def build_timeline(session_dir: Path, start_ms: int = 0, end_ms: int | None = No
         msgs.append(_msg("lc.keyframe", sid, k["session_ms"], seq=i, image_path=f"{raw}/{k['file']}"))
 
     last_room = -ROOM_EVERY_MS
+    chats = CommentFilter(started)  # TikTok resends recent comments on (re)connecting
     with gzip.open(session_dir / "events.jsonl.gz", "rt", encoding="utf-8") as f:
         for i, line in enumerate(f):
             rec = json.loads(line)
@@ -76,6 +78,8 @@ def build_timeline(session_dir: Path, start_ms: int = 0, end_ms: int | None = No
                 continue
             t = rec["recv_ms"] - started
             if rec["method"] == CHAT:
+                if chats.skip(data):
+                    continue
                 author = (data.get("user") or {}).get("anon_id") if isinstance(data.get("user"), dict) else None
                 msgs.append(_msg("lc.comment", sid, t, comment_id=f"{sid}:{i}", author=author, text=data.get("content")))
             elif rec["method"] == SHOPPING:
