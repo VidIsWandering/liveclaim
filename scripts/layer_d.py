@@ -3,10 +3,11 @@
     uv run python scripts/layer_d.py select     # dataset/layer_d.json: 12 segments of 5 minutes
     uv run python scripts/layer_d.py sample     # the 150 utterances the owner corrects (decided 15/11)
     uv run python scripts/layer_d.py serve      # correction page on http://localhost:28099
-    uv run python scripts/layer_d.py status     # progress, tag errors, proposal accuracy, minutes
+    uv run python scripts/layer_d.py status     # progress, tag errors, proposal accuracy
     uv run python scripts/layer_d.py hypotheses # second ASR opinion for the train segments
     uv run python scripts/layer_d.py brief 1    # s1.txt, the input of a proposal run
     uv run python scripts/layer_d.py check 1    # validate proposals_s1.jsonl
+    uv run python scripts/layer_d.py names FILE # append confirmed name spellings ([utterance, old, new] in JSON)
 
 Six segments from train channels (hotword tuning) come first, then one from each test channel
 (reported WER). Since 15/11 only a sample is corrected: 20 random utterances of each test segment
@@ -27,7 +28,6 @@ import argparse
 import bisect
 import difflib
 import io
-import itertools
 import json
 import random
 import re
@@ -52,7 +52,6 @@ TEST_SAMPLE = 20  # utterances corrected per test segment
 TRAIN_SAMPLE = {1: 15, 2: 15}  # segment number -> utterances corrected; the two segments with drafts
 PORT = 28099
 ZIPFORMER = Path("models/asr/sherpa-onnx-zipformer-vi-int8-2025-04-20")
-IDLE_S = 300  # a longer gap between saved utterances is a break, not work
 
 
 def pick_windows(windows: list[dict], rng: random.Random) -> list[dict]:
@@ -368,12 +367,6 @@ def check(n: int) -> None:
     print(f"{len(drafts)}/{len(rows)} proposed, {changed} changed from PhoWhisper,", problems or "no problems")
 
 
-def work_minutes(saved_at: list[int]) -> float:
-    """Minutes of work from save times, ignoring breaks."""
-    times = sorted(saved_at)
-    return sum(min(b - a, IDLE_S) for a, b in itertools.pairwise(times)) / 60
-
-
 def draft_accuracy(rows: list[dict]) -> tuple[int, int, int]:
     """Over finished utterances the draft changed: how many stayed as drafted, how many words the draft
     changed, how many of those words the owner changed back or corrected further."""
@@ -414,20 +407,46 @@ def status() -> None:
           f"{len(unsure)} unsure names")
     for seg in page_data()["segments"]:
         kept, changed, wrong = draft_accuracy(seg["rows"])
-        minutes = work_minutes([saved[r["id"]]["saved_at"] for r in seg["rows"] if r["id"] in saved])
-        if changed or minutes:
-            print(f"segment {seg['n']}: {minutes:.0f} min of work; of {changed} drafted changes finished, "
-                  f"{kept} kept as drafted, {wrong} words corrected after the draft")
+        if changed:
+            print(f"segment {seg['n']}: of {changed} drafted changes finished, {kept} kept as drafted, "
+                  f"{wrong} words corrected after the draft")
     if unsure:
         print("unsure names:", "; ".join(sorted(set(unsure))))
 
 
+def fix_names(texts: dict[str, str], fixes: list[list[str]]) -> dict[str, str]:
+    """Utterance -> text after the [utterance, old, new] replacements (guideline §4: the spellings Claude proposed
+    for names written as heard, once the owner confirms them). Each old text must be there."""
+    out: dict[str, str] = {}
+    for u, old, new in fixes:
+        text = out.get(u, texts[u])
+        if old not in text:
+            raise ValueError(f"{u}: {old!r} not in the saved text")
+        out[u] = text.replace(old, new)
+    return out
+
+
+def names(path: Path) -> None:
+    """Append one line per fixed utterance to corrections.jsonl; the earlier lines stay as history."""
+    corrections = WORK / "corrections.jsonl"
+    saved = saved_edits(corrections)
+    fixed = fix_names({u: r["text"] for u, r in saved.items()}, json.loads(path.read_text(encoding="utf-8")))
+    with corrections.open("a", encoding="utf-8") as f:
+        for u, text in fixed.items():
+            row = saved[u] | {"text": text, "saved_at": int(time.time()), "by": f"name spellings, {path.name}"}
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(f"{len(fixed)} utterances updated")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["select", "sample", "serve", "status", "hypotheses", "brief", "check"])
-    ap.add_argument("segment", nargs="?", type=int, help="segment number, for brief and check")
+    ap.add_argument("cmd", choices=["select", "sample", "serve", "status", "hypotheses", "brief", "check", "names"])
+    ap.add_argument("segment", nargs="?", help="segment number, for brief and check; the JSON file, for names")
     args = ap.parse_args()
-    if args.cmd in ("brief", "check"):
+    if args.cmd == "names":
+        names(Path(args.segment))
+    elif args.cmd in ("brief", "check"):
+        args.segment = int(args.segment)
         {"brief": brief, "check": check}[args.cmd](args.segment)
     else:
         {"select": select, "sample": sample, "serve": serve, "status": status, "hypotheses": hypotheses}[args.cmd]()

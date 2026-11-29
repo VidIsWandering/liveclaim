@@ -1,7 +1,7 @@
 """Hand labeling of the test set (layers A and B): the owner labels from scratch, with no LLM proposal.
 
     uv run python scripts/labeling_test.py serve     # labeling page on http://localhost:28096
-    uv run python scripts/labeling_test.py status    # progress, open problems, UNSURE spans, minutes of work
+    uv run python scripts/labeling_test.py status    # progress, open problems, UNSURE spans
     uv run python scripts/labeling_test.py export    # audited_labels.json once every window passes the checks
 
 The 12 test windows (927 utterances) live in data/labeling/main/test/, built by
@@ -38,7 +38,6 @@ PAGE = Path(__file__).with_name("labeling_test.html")
 PORT = 28096
 WINDOW_MS = 600_000
 SHORT_MS = 30_000  # a return to another product shorter than this is not its own segment (HD1.2)
-IDLE_S = 300
 GUIDELINE_VERSION = "v18"
 ANNOTATOR = f"Owner, hand-labeled with no model proposal, guideline {GUIDELINE_VERSION}"
 # Short reminders of each rule's cue (docs/02-du-lieu.md §5.4) and its default level.
@@ -229,31 +228,21 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def work_minutes(times: list[int]) -> float:
-    """Minutes of work from save times, ignoring breaks longer than five minutes."""
-    times = sorted(times)
-    return sum(min(b - a, IDLE_S) for a, b in itertools.pairwise(times)) / 60
-
-
 def status() -> int:
     windows = json.loads((BATCH / "windows.json").read_text(encoding="utf-8"))
     labels, problems = merge(BATCH, ANNOTATOR, prefix="hand", by="owner")
     done_all = total_all = spans_all = 0
-    minutes = 0.0
     for w in windows:
         k = str(w["window"])
         lab = labels["windows"][k]
-        lines = saved_lines(int(k))
         decided = len({sp["u"] for sp in lab["spans"]} | set(skip_ranges(lab["skips"])))
         n = len(w["utterances"])
         unsure = [sp["u"] for sp in lab["spans"] if "UNSURE" in sp.get("flags", [])]
         seg = "saved" if lab["segments"] else "draft only"
-        mins = work_minutes([r["saved_at"] for r in lines if "saved_at" in r])
-        minutes += mins
         done_all, total_all, spans_all = done_all + decided, total_all + n, spans_all + len(lab["spans"])
-        print(f"W{k:>2} {w['window_id']:<30} {decided:>3}/{n:<3} {len(lab['spans']):>3} spans, segments {seg}, "
-              f"{mins:.0f} min" + (f", UNSURE at {unsure}" if unsure else ""))
-    print(f"{done_all}/{total_all} utterances decided, {spans_all} spans, {minutes:.0f} min of work")
+        print(f"W{k:>2} {w['window_id']:<30} {decided:>3}/{n:<3} {len(lab['spans']):>3} spans, segments {seg}"
+              + (f", UNSURE at {unsure}" if unsure else ""))
+    print(f"{done_all}/{total_all} utterances decided, {spans_all} spans")
     open_problems = [p for p in problems if "neither a span nor a skip code" not in p and "segments do not cover" not in p]
     for p in open_problems:
         print("problem:", p)
