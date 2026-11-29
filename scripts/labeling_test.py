@@ -1,5 +1,8 @@
 """Hand labeling of the test set (layers A and B): the owner labels from scratch, with no LLM proposal.
 
+Not used since 29/11/2026: the test set goes through the dev process instead (Claude proposes and audits in
+data/labeling/main/t01–t06, the owner reviews; docs/quyet-dinh.md). Kept for the independent 10% re-label.
+
     uv run python scripts/labeling_test.py serve     # labeling page on http://localhost:28096
     uv run python scripts/labeling_test.py status    # progress, open problems, UNSURE spans
     uv run python scripts/labeling_test.py export    # audited_labels.json once every window passes the checks
