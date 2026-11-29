@@ -39,7 +39,7 @@ PORT = 28096
 WINDOW_MS = 600_000
 SHORT_MS = 30_000  # a return to another product shorter than this is not its own segment (HD1.2)
 IDLE_S = 300
-GUIDELINE_VERSION = "v17"
+GUIDELINE_VERSION = "v18"
 ANNOTATOR = f"Owner, hand-labeled with no model proposal, guideline {GUIDELINE_VERSION}"
 # Short reminders of each rule's cue (docs/02-du-lieu.md §5.4) and its default level.
 RULES = {
