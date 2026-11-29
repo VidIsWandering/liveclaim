@@ -16,6 +16,7 @@ import asyncio
 import bisect
 import gzip
 import json
+import re
 from pathlib import Path
 
 from liveclaim.collector.products import ProductCatalog, product_mentions
@@ -36,6 +37,33 @@ def pinned_intervals(changes: list[tuple[int, str | None]], end_ms: int) -> dict
             else:
                 spans.append([t, t_next])
     return out
+
+
+UNIT = r"(?:ml|g|gr|gram|gam|l|kg|oz|mg)"
+SIZE = re.compile(rf"\b\d+(?:[.,]\d+)?\s*{UNIT}\b(?:\s*/\s*\d+(?:[.,]\d+)?\s*{UNIT}\b)*", re.IGNORECASE)
+
+
+def size_free(name: str) -> str:
+    """A catalog name without its volumes, weights and punctuation ("Cleanser 236ml" and "Cleanser 88ml," give the same)."""
+    return " ".join(re.sub(r"[^\w\s?]", " ", SIZE.sub(" ", name.lower())).split())
+
+
+def size_variants(products: list[tuple[str, str]]) -> dict[str, str]:
+    """(code, name) of a catalog -> code of the first entry whose name is the same once sizes are removed.
+
+    Guideline v15 §2.5: a mix-up between entries of one line that differ only in size counts as right when T3 and
+    T5 are scored. Entries without a name ("?") stand alone, since nothing shows they are the same product."""
+    first: dict[str, str] = {}
+    out = {}
+    for code, name in products:
+        key = size_free(name or "")
+        if key.strip("? ") and SIZE.search(name):
+            out[code] = first.setdefault(key, code)
+    return out
+
+
+def same_product(a: str, b: str, variants: dict[str, str]) -> bool:
+    return variants.get(a, a) == variants.get(b, b)
 
 
 def nearest_keyframe(keyframes: list[dict], ms: int) -> str | None:

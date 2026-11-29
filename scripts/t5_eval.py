@@ -5,7 +5,8 @@
 The reference is the owner's saved label when there is one, else the Haiku proposal (provisional: not reviewed yet,
 and told to follow the layer B segment, so product agreement with it favours the segment). Product linking compares
 the pinned card at the comment with the T5 linker, the layer B segment standing in for the T3 tracker (codes outside
-the streaming catalog, X01… and OUT_OF_DOMAIN, are NONE there).
+the streaming catalog, X01… and OUT_OF_DOMAIN, are NONE there). A mix-up between catalog entries that differ only in
+size counts as right (guideline v15 §2.5, `liveclaim.dataset.catalog.size_variants`).
 """
 
 import argparse
@@ -16,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import layer_c
 
+from liveclaim.dataset.catalog import same_product, size_variants
 from liveclaim.t5 import INTENTS, ProductHistory, intent_of, product_at
 
 
@@ -55,11 +57,12 @@ def main() -> None:
         for r in rows:
             sid = r["session_id"]
             cats.setdefault(sid, layer_c.catalog(sid))
+            variants = size_variants([(p["code"], p.get("name") or "") for p in cats[sid]["products"]])
             gold = ref[r["id"]]["product"]
             history = ProductHistory([[a, code if code.startswith("P") else "NONE"]
                                       for a, _, code in segs.get(r["window_id"], [])])
-            hits["pinned card"] += (layer_c.pinned_at(cats[sid], r["t_ms"]) or "NONE") == gold
-            hits["T5 (product being presented)"] += product_at(history, r["t_ms"]) == gold
+            hits["pinned card"] += same_product(layer_c.pinned_at(cats[sid], r["t_ms"]) or "NONE", gold, variants)
+            hits["T5 (product being presented)"] += same_product(product_at(history, r["t_ms"]), gold, variants)
             hits["always NONE"] += gold == "NONE"
         print("  product accuracy: " + "; ".join(f"{k} {v / len(rows):.3f}" for k, v in hits.items()))
 

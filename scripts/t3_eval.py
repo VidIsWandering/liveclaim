@@ -6,6 +6,9 @@ utterance against the gold segment, and of each claim against its gold product.
 Parameters are picked on the train fold and reported on the val fold of `liveclaim.dataset.claims`:
 seven train channels that T2 also holds out until dev labels exist. `--dev` also reports the dev batches, with their
 audited labels even before the owner's review (provisional numbers).
+
+A mix-up between catalog entries of one line that differ only in size counts as right (guideline v15 §2.5,
+`liveclaim.dataset.catalog.size_variants`); the strict row shows the online tracker without that allowance.
 """
 
 import argparse
@@ -15,6 +18,7 @@ import re
 
 import numpy as np
 
+from liveclaim.dataset.catalog import same_product, size_variants
 from liveclaim.dataset.claims import SPLIT, load_windows, val_channels
 from liveclaim.t3 import (
     NONE,
@@ -68,7 +72,7 @@ def load(dev: bool = False) -> list[dict]:
         gold = [at(labels["segments"], (u["start"] + u["end"]) / 2) or NONE for u in utts]
         claims = [(s["u"], s["product"]) for s in labels["spans"] if re.fullmatch(r"[PX]\d+", s["product"])]
         fold = "dev" if channel in dev_channels else "val" if channel in held_out else "train"
-        windows.append({"fold": fold, "codes": codes, "names": names,
+        windows.append({"fold": fold, "codes": codes, "names": names, "variants": size_variants(rows),
                         "scores": scores, "pins": pins, "gold": gold, "claims": claims, "group": window["group"],
                         "session_id": window["session_id"], "start_ms": window["window_start_ms"],
                         "ends": [u["end"] for u in utts], "texts": [u["text"] for u in utts]})
@@ -82,24 +86,25 @@ def predict(w: dict, params: Params, lag: int | None = 0) -> list[str]:
     return [states[i] for i in fixed_lag(log_es, transition(len(states), params.stay), lag)]
 
 
-def score(windows: list[dict], predictor) -> dict:
+def score(windows: list[dict], predictor, strict: bool = False) -> dict:
     hit = total = in_catalog_hit = in_catalog = claim_hit = claim_total = claim_cat_hit = claim_cat = 0
     for w in windows:
         pred = predictor(w)
+        variants = {} if strict else w["variants"]
         for p, g in zip(pred, w["gold"], strict=True):
             if g in SKIP_GOLD:
                 continue
             total += 1
-            hit += p == g
+            hit += same_product(p, g, variants)
             if not g.startswith("X"):
                 in_catalog += 1
-                in_catalog_hit += p == g
+                in_catalog_hit += same_product(p, g, variants)
         for u, product in w["claims"]:
             claim_total += 1
-            claim_hit += pred[u] == product
+            claim_hit += same_product(pred[u], product, variants)
             if product.startswith("P"):
                 claim_cat += 1
-                claim_cat_hit += pred[u] == product
+                claim_cat_hit += same_product(pred[u], product, variants)
     return {"utt": hit / total, "utt_catalog": in_catalog_hit / in_catalog, "claim": claim_hit / claim_total,
             "claim_catalog": claim_cat_hit / claim_cat, "n_utt": total, "n_claim": claim_total}
 
@@ -121,11 +126,11 @@ def main() -> None:
             best, best_params = value, params
     print("picked on train:", best_params, round(best, 3))
 
-    def row(name: str, predictor) -> None:
+    def row(name: str, predictor, strict: bool = False) -> None:
         for fold, data in (("train", train), ("val", val), ("dev", dev)):
             if not data:
                 continue
-            m = score(data, predictor)
+            m = score(data, predictor, strict)
             print(f"{name:34}{fold:6} utterance {m['utt']:.3f} (catalog {m['utt_catalog']:.3f})  "
                   f"claim {m['claim']:.3f} (catalog {m['claim_catalog']:.3f})  n={m['n_utt']}/{m['n_claim']}")
 
@@ -134,6 +139,7 @@ def main() -> None:
     row("lexical + HMM, no pin", lambda w: predict(w, Params(p.stay, 0.0, p.lex, p.none)))
     row("pin + HMM, no lexical", lambda w: predict(w, Params(p.stay, p.pin, 0.0, p.none)))
     row("pin + lexical + HMM, online", lambda w: predict(w, p))
+    row("  strict, sizes counted wrong", lambda w: predict(w, p), strict=True)
     row("  fixed lag 3 utterances", lambda w: predict(w, p, 3))
     row("  offline (whole window)", lambda w: predict(w, p, None))
 
