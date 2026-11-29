@@ -34,7 +34,9 @@ EXTRA_SKIP_CODES = {  # added for the main round (guideline v2)
 }
 
 
-def merge(batch: Path, annotator: str, only: str | None = None) -> tuple[dict, list[str]]:
+def merge(batch: Path, annotator: str, only: str | None = None, prefix: str = "proposals",
+          by: str = "Claude Sonnet") -> tuple[dict, list[str]]:
+    """<prefix>_w<k>.jsonl of every window -> labels; scripts/labeling_test.py reads the owner's hand_w<k>.jsonl."""
     windows = json.loads((batch / "windows.json").read_text(encoding="utf-8"))
     codes = json.loads(PILOT.read_text(encoding="utf-8"))["skip_codes"] | EXTRA_SKIP_CODES
     labels = {"annotator": annotator, "skip_codes": codes,
@@ -43,7 +45,7 @@ def merge(batch: Path, annotator: str, only: str | None = None) -> tuple[dict, l
     for w in windows:
         k = str(w["window"])
         decisions, segments, catalog = {}, [], {}
-        path = batch / f"proposals_w{k}.jsonl"
+        path = batch / f"{prefix}_w{k}.jsonl"
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
         for n, line in enumerate(lines, 1):
             if not line.strip():
@@ -55,8 +57,10 @@ def merge(batch: Path, annotator: str, only: str | None = None) -> tuple[dict, l
                 continue
             if "segments" in r:
                 segments = r["segments"]
+            elif "catalog" in r and r["catalog"].get("deleted"):
+                catalog.pop(r["catalog"].get("code"), None)
             elif "catalog" in r:
-                catalog[r["catalog"].get("code")] = r["catalog"] | {"by": "Claude Sonnet"}
+                catalog[r["catalog"].get("code")] = r["catalog"] | {"by": by}
             elif "finding" in r:
                 labels["findings"].append({"id": f"Q{len(labels['findings']) + 1}", "text": f"W{k}: {r['finding']}"})
             elif isinstance(r.get("u"), int):
@@ -75,7 +79,7 @@ def merge(batch: Path, annotator: str, only: str | None = None) -> tuple[dict, l
         labels["windows"][k] = {"segments": segments, "spans": spans, "skips": skips, "skip_notes": notes,
                                 "catalog_add": list(catalog.values())}
     checked = [w for w in windows if only is None or str(w["window"]) == only]
-    return labels, [e for e in errors if only is None or e.startswith(f"proposals_w{only}.")] + validate(checked, labels)
+    return labels, [e for e in errors if only is None or e.startswith(f"{prefix}_w{only}.")] + validate(checked, labels)
 
 
 def main() -> None:

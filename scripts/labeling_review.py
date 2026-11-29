@@ -318,6 +318,28 @@ def audit_note(sp: dict) -> str:
             f'{html.escape(why)}</div>')
 
 
+def appendix_html() -> str:
+    """Guideline sections, the rule table and the legal provisions the rules rest on, quoted from docs/ and legal/text/."""
+    guide = GUIDELINE.read_text(encoding="utf-8")
+    appendix = ['<section id="appA"><h2>Phụ lục A: guideline (trích nguyên văn bản hiện hành)</h2>']
+    for key, head in GUIDE_SECTIONS.items():
+        appendix.append(f'<details id="{key}"><summary>{key}: {html.escape(section(guide, head).splitlines()[0].lstrip("# "))}</summary>'
+                        f'<div class=q>{md(section(guide, head))}</div></details>')
+    rule_table = section(DATA_DOC.read_text(encoding="utf-8"), "### 5.4")
+    appendix.append(f'</section><section id="appB"><h2>Phụ lục B: bảng quy tắc rủi ro (docs/02-du-lieu.md §5.4)</h2><div class=q>{md(rule_table)}</div>')
+    appendix.append("<p>Văn bản luật mà từng rule viện dẫn:</p><ul>" + "".join(
+        f'<li id="{r}"><b>{r}</b>: ' + ", ".join(f'<a href="#{law}">{LAWS[law][2]}</a>' for law in laws) + "</li>"
+        for r, laws in RULE_LAWS.items()) + "</ul></section>")
+    appendix.append('<section id="appC"><h2>Phụ lục C: văn bản luật (trích nguyên văn từ kho luật của dự án)</h2>'
+                    "<p>Nguồn: <code>legal/text/</code>, trích từ bản gốc trên Công báo; hiệu lực kiểm tra ngày 11/10/2026 "
+                    "(<code>docs/08-kho-luat.md</code>).</p>")
+    for key, (doc, head, title) in LAWS.items():
+        text = section((LEGAL / f"{doc}.md").read_text(encoding="utf-8"), head)
+        appendix.append(f'<details id="{key}"><summary>{html.escape(title)}</summary><div class=q>{md(text)}</div></details>')
+    appendix.append("</section>")
+    return "\n".join(appendix)
+
+
 def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
     windows = json.loads((d / "windows.json").read_text(encoding="utf-8"))
     audited = (d / "audited_labels.json").exists()  # "all" too: a full review must see the audited labels
@@ -414,23 +436,7 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
 <label class=tog><input type=checkbox class=hideskip> Ẩn các câu không gán nhãn</label> <label class=tog><input type=checkbox class=onlyneed> Chỉ hiện phần cần duyệt</label>
 <div class=tw><table class=utt><tr><th>#</th><th>Giờ</th><th>Câu nói (PhoWhisper)</th><th>Quyết định và lý do</th></tr>{''.join(rows)}</table></div></section>""")
 
-    guide = GUIDELINE.read_text(encoding="utf-8")
-    appendix = ['<section id="appA"><h2>Phụ lục A: guideline (trích nguyên văn bản hiện hành)</h2>']
-    for key, head in GUIDE_SECTIONS.items():
-        appendix.append(f'<details id="{key}"><summary>{key}: {html.escape(section(guide, head).splitlines()[0].lstrip("# "))}</summary>'
-                        f'<div class=q>{md(section(guide, head))}</div></details>')
-    rule_table = section(DATA_DOC.read_text(encoding="utf-8"), "### 5.4")
-    appendix.append(f'</section><section id="appB"><h2>Phụ lục B: bảng quy tắc rủi ro (docs/02-du-lieu.md §5.4)</h2><div class=q>{md(rule_table)}</div>')
-    appendix.append("<p>Văn bản luật mà từng rule viện dẫn:</p><ul>" + "".join(
-        f'<li id="{r}"><b>{r}</b>: ' + ", ".join(f'<a href="#{law}">{LAWS[law][2]}</a>' for law in laws) + "</li>"
-        for r, laws in RULE_LAWS.items()) + "</ul></section>")
-    appendix.append('<section id="appC"><h2>Phụ lục C: văn bản luật (trích nguyên văn từ kho luật của dự án)</h2>'
-                    "<p>Nguồn: <code>legal/text/</code>, trích từ bản gốc trên Công báo; hiệu lực kiểm tra ngày 11/10/2026 "
-                    "(<code>docs/08-kho-luat.md</code>).</p>")
-    for key, (doc, head, title) in LAWS.items():
-        text = section((LEGAL / f"{doc}.md").read_text(encoding="utf-8"), head)
-        appendix.append(f'<details id="{key}"><summary>{html.escape(title)}</summary><div class=q>{md(text)}</div></details>')
-    appendix.append("</section>")
+    appendix = appendix_html()
 
     findings = labels.get("findings", [])
     find_html = "".join(f"<li><b>{html.escape(f['id'])}</b>: {html.escape(f['text'])}"
@@ -459,7 +465,7 @@ def build(d: Path, review: str = "all") -> tuple[str, list[str]]:
         title=title, nav=nav, key="liveclaim-pilot-review-v1" if pilot else f"liveclaim-review-{d.name}" + ("-delta" if review == "delta" else ""), mode=mode, problems=prob,
         annotator=html.escape(labels["annotator"]), spans=totals["spans"], vp=totals["VI_PHAM"], cc=totals["CAN_CAN_CU"],
         kr=totals["KHONG_RUI_RO"], unsure=totals["UNSURE"], utts=sum(len(w["utterances"]) for w in windows),
-        findings=find_html, legend=legend, body="\n".join(body), appendix="\n".join(appendix))
+        findings=find_html, legend=legend, body="\n".join(body), appendix=appendix)
     return page, problems
 
 

@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Tập test: gán tay lớp A và B</title>
+<style>
+  :root { --bg:#f7f7f5; --panel:#fff; --ink:#1d1d1b; --mute:#6b6b66; --line:#dcdcd6; --accent:#1f6f5c; --done:#eef6f2; --warn:#a33b2c;
+          --vp:#f3c4be; --cc:#f4e0a8; --kr:#cfe6d4; --vpi:#8f2a1f; --cci:#7a5a07; --kri:#1f5e30; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 3; background: var(--panel); border-bottom: 1px solid var(--line); padding: 8px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  select, button, input { font: inherit; padding: 3px 8px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #progress { color: var(--mute); margin-left: auto; font-variant-numeric: tabular-nums; }
+  #clock { color: var(--mute); font-variant-numeric: tabular-nums; min-width: 96px; }
+  #saveState { font-size: 13px; color: var(--mute); }
+  #saveError { display: none; background: var(--warn); color: #fff; padding: 6px 16px; position: sticky; top: 0; z-index: 4; }
+  #layout { max-width: 1320px; margin: 10px auto 260px; padding: 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+  #side { position: sticky; top: 70px; max-height: calc(100vh - 80px); overflow: auto; font-size: 13px; }
+  #side h2, main h2 { font-size: 14px; margin: 10px 0 4px; }
+  #frame { width: 100%; max-height: 44vh; object-fit: contain; background: #000; border-radius: 4px; display: block; cursor: zoom-in; }
+  #frameTime { color: var(--mute); }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; margin-bottom: 10px; }
+  .box summary { cursor: pointer; font-weight: 600; }
+  .cat { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  .cat li { padding: 1px 0; }
+  .cat b { font-variant-numeric: tabular-nums; }
+  .dom { color: var(--mute); }
+  #addX { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  #addX input[name=name] { flex: 1 1 220px; }
+  #addX input[name=why] { flex: 2 1 260px; }
+  table.segs { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.segs td { padding: 2px 4px; vertical-align: middle; }
+  table.segs input.start { width: 70px; font-variant-numeric: tabular-nums; }
+  table.segs input.note { width: 100%; }
+  table.segs .end { color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.segs tr.playing td { background: #e3efe9; }
+  .bad { border-color: var(--warn) !important; background: #fbecea; }
+  #segState { font-weight: 400; font-size: 13px; }
+  #segState.draft { color: var(--warn); font-weight: 600; }
+  #pins { color: var(--mute); font-size: 13px; margin-top: 4px; }
+  .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .row { display: grid; grid-template-columns: 70px 1fr; gap: 8px; padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; margin-top: 5px; }
+  .row.decided { background: var(--done); }
+  .row.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .row.hidden { display: none; }
+  .row .when { color: var(--mute); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .row .when button { padding: 0 8px; margin-top: 2px; }
+  .txt { font-size: 16px; white-space: pre-wrap; }
+  .txt mark { border-radius: 3px; padding: 1px 0; color: inherit; cursor: pointer; }
+  mark.vp, .chip.vp { background: var(--vp); } mark.cc, .chip.cc { background: var(--cc); } mark.kr, .chip.kr { background: var(--kr); }
+  .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 3px; font-size: 13px; }
+  .chip { border-radius: 10px; padding: 0 8px; cursor: pointer; border: 1px solid transparent; }
+  .chip:hover { border-color: var(--ink); }
+  .seg { color: var(--mute); margin-left: auto; }
+  .skip { background: #e8e8e3; border-radius: 10px; padding: 0 8px; cursor: pointer; }
+  .todo { color: var(--warn); }
+  .skipbar { display: none; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+  .row.current .skipbar { display: flex; }
+  .skipbar button { font-size: 12px; padding: 0 6px; }
+  .skipbar kbd, .keys kbd, #editor kbd { font: 11px ui-monospace, monospace; background: #eee; border: 1px solid #ccc; border-radius: 3px; padding: 0 3px; color: #333; }
+  #editor { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--panel); border-top: 2px solid var(--accent); padding: 10px 16px 12px; box-shadow: 0 -4px 16px rgba(0,0,0,.12); }
+  #editor.open { display: block; }
+  #editor .inner { max-width: 1320px; margin: 0 auto; display: grid; grid-template-columns: 120px 1fr; gap: 6px 10px; align-items: center; }
+  #editor .lab { color: var(--mute); font-size: 13px; }
+  #editor .opts { display: flex; gap: 5px; flex-wrap: wrap; }
+  #editor .opts button { font-size: 13px; padding: 2px 8px; }
+  #editor .opts button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #editor .opts button.fit { border-color: var(--accent); }
+  #editor .risk button.on.vp { background: var(--vpi); border-color: var(--vpi); } #editor .risk button.on.cc { background: var(--cci); border-color: var(--cci); } #editor .risk button.on.kr { background: var(--kri); border-color: var(--kri); }
+  #edText { font-size: 16px; }
+  #edText b { background: #fff3c4; }
+  #edMsg { color: var(--warn); font-weight: 600; }
+  #edNote { width: 100%; }
+  #toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: #333; color: #fff; padding: 6px 14px; border-radius: 4px; display: none; z-index: 6; }
+  .keys { font-size: 12px; color: var(--mute); line-height: 1.7; }
+  .probs { font-size: 13px; }
+  .probs a { color: var(--warn); cursor: pointer; text-decoration: underline; }
+  @media (max-width: 900px) { #layout { grid-template-columns: 1fr; } #side { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<div id="saveError"></div>
+<header>
+  <h1>Tập test · gán tay</h1>
+  <select id="winSel" title="Cửa sổ"></select>
+  <button id="playBtn" title="Phát/dừng câu hiện tại (Space)">▶ Câu</button>
+  <label title="Phát tiếp các câu sau, dòng hiện tại chạy theo audio"><input type="checkbox" id="follow"> Phát liên tục</label>
+  <select id="speed" title="Tốc độ"><option>1</option><option>1.25</option><option>1.5</option><option>1.75</option><option>2</option></select>
+  <span id="clock">00:00.0</span>
+  <a href="/guide" target="_blank">Tra cứu guideline, rule, luật ↗</a>
+  <span id="saveState"></span>
+  <span id="progress"></span>
+</header>
+<audio id="audio" preload="auto"></audio>
+<div id="layout">
+  <main>
+    <div id="title" class="box"></div>
+    <details class="box" id="catBox" open><summary>Danh mục sản phẩm của phiên</summary>
+      <ul class="cat" id="catalog"></ul>
+      <form id="addX" autocomplete="off">
+        <input name="name" placeholder="Sản phẩm ngoài danh mục: tên theo lời người bán (HD1.1)">
+        <select name="domain"><option>skincare</option><option>bodycare</option><option>ngoai_pham_vi</option></select>
+        <input name="why" placeholder="Lý do (nghe ở câu nào, thấy trên khung hình…)">
+        <button>Thêm mã X</button>
+      </form>
+    </details>
+    <div class="box">
+      <h2 style="margin-top:0">Lớp B: đoạn sản phẩm <span id="segState"></span></h2>
+      <table class="segs" id="segs"></table>
+      <div class="tools">
+        <button id="segSplit" title="Thêm ranh giới ở giờ audio đang đứng">Tách tại giờ đang phát</button>
+        <button id="segKeep">Giữ nguyên bản nháp</button>
+        <span id="pins"></span>
+      </div>
+    </div>
+    <div class="tools">
+      <h2 style="margin:0">Lớp A: phát ngôn</h2>
+      <label><input type="checkbox" id="onlyTodo"> Chỉ hiện câu chưa quyết</label>
+      <span class="probs" id="probs"></span>
+    </div>
+    <div id="rows"></div>
+  </main>
+  <aside id="side">
+    <img id="frame" alt="khung hình">
+    <div id="frameTime"></div>
+    <h2>Phím tắt</h2>
+    <div class="keys">
+      <kbd>↓</kbd>/<kbd>j</kbd> <kbd>↑</kbd>/<kbd>k</kbd> chuyển câu · <kbd>n</kbd> câu chưa quyết kế tiếp<br>
+      <kbd>Space</kbd> phát/dừng câu · <kbd>r</kbd> nghe lại từ đầu câu · <kbd>←</kbd><kbd>→</kbd> lùi/tiến 2 giây<br>
+      <b>Gán span</b>: bôi đen chữ trong câu (tự mở rộng tới trọn từ), khung gán hiện ở dưới.
+      Trong khung: <kbd>1</kbd>–<kbd>6</kbd> khía cạnh, <kbd>v</kbd> <kbd>c</kbd> <kbd>k</kbd> mức, bấm rule, <kbd>a</kbd> ASR_ERROR, <kbd>u</kbd> UNSURE, <kbd>Enter</kbd> lưu, <kbd>Esc</kbd> bỏ.
+      Chọn rule thì mức tự đặt theo mức mặc định của rule; vẫn sửa được.<br>
+      <b>Câu không có phát ngôn</b>: phím số chọn mã bỏ qua (danh sách hiện dưới câu đang chọn), rồi tự sang câu sau.
+      <kbd>Backspace</kbd> xóa mã bỏ qua.<br>
+      Mọi thao tác lưu ngay vào máy (<code>hand_w&lt;k&gt;.jsonl</code>); đóng trang không mất gì.
+      <code>UNSURE</code> đánh dấu chỗ muốn xem lại; phải bỏ hết trước khi xuất nhãn.
+    </div>
+  </aside>
+</div>
+<div id="editor">
+  <div class="inner">
+    <div class="lab">Span</div><div><span id="edText"></span> <span id="edMsg"></span></div>
+    <div class="lab">Khía cạnh</div><div class="opts" id="edAspect"></div>
+    <div class="lab">Rule</div><div class="opts" id="edRules"></div>
+    <div class="lab">Mức rủi ro</div><div class="opts risk" id="edRisk"></div>
+    <div class="lab">Sản phẩm</div><div class="opts"><select id="edProduct"></select> <span class="lab" id="edSegHint"></span></div>
+    <div class="lab">Cờ, ghi chú</div><div class="opts"><button id="edAsr"><kbd>a</kbd> ASR_ERROR</button><button id="edUnsure"><kbd>u</kbd> UNSURE</button>
+      <input id="edNote" placeholder="Ghi chú (không bắt buộc): vì sao, chỗ còn phân vân" style="flex:1 1 300px"></div>
+    <div></div><div class="opts"><button id="edSave" style="font-weight:600"><kbd>Enter</kbd> Lưu span</button><button id="edCancel"><kbd>Esc</kbd> Bỏ</button><button id="edDelete" style="color:var(--warn)">Xóa span này</button></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const ASPECTS = [["CONG_DUNG", "Công dụng"], ["THANH_PHAN_AN_TOAN", "Thành phần, an toàn"], ["XUAT_XU_CHUNG_NHAN", "Xuất xứ, chứng nhận"],
+                 ["GIA", "Giá"], ["KHUYEN_MAI", "Khuyến mại"], ["BAO_HANH_DOI_TRA", "Bảo hành, đổi trả"]];
+const RISKS = [["VI_PHAM", "Vi phạm", "v", "vp"], ["CAN_CAN_CU", "Cần căn cứ", "c", "cc"], ["KHONG_RUI_RO", "Không rủi ro", "k", "kr"]];
+const RC = { VI_PHAM: "vp", CAN_CAN_CU: "cc", KHONG_RUI_RO: "kr" };
+const LEVEL = { KHONG_RUI_RO: 0, CAN_CAN_CU: 1, VI_PHAM: 2 };
+const SKIP_KEYS = "1234567890-";
+let D, win, cur = 0, ed = null, stopAt = null, lastProduct = {};
+const audio = $("#audio");
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const toMs = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(t.trim()); return m && +m[2] < 60 ? (+m[1] * 60 + +m[2]) * 1000 : null; };
+const mmss = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 2600); }
+
+// ---- saving: one line at a time, in order, retried until the server takes it
+const queue = [];
+let sending = false;
+function post(line) { queue.push({ window: win.window, ...line }); pump(); }
+async function pump() {
+  if (sending || !queue.length) return;
+  sending = true;
+  $("#saveState").textContent = "đang lưu…";
+  while (queue.length) {
+    try {
+      const r = await fetch("/save", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(queue[0]) });
+      if (!r.ok) throw new Error(r.status);
+      queue.shift();
+      $("#saveError").style.display = "none";
+    } catch (e) {
+      const box = $("#saveError");
+      box.textContent = `Chưa lưu được ${queue.length} thao tác: server không trả lời. Chạy lại "uv run python scripts/labeling_test.py serve"; trang tự thử lại, đừng đóng trang.`;
+      box.style.display = "block";
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  sending = false;
+  $("#saveState").textContent = "đã lưu";
+}
+window.addEventListener("beforeunload", (e) => { if (queue.length) { e.preventDefault(); e.returnValue = ""; } });
+
+// ---- window state
+const dec = (u) => win.saved.decisions[u] || {};
+const decided = (u) => { const d = dec(u); return !!((d.spans && d.spans.length) || d.skip); };
+const segments = () => win.saved.segments || win.draft_segments;
+const codes = () => win.catalog.map((p) => p.code).concat(win.saved.catalog.map((c) => c.code));
+function segAt(ms) {
+  for (const [a, b, code] of segments()) if (toMs(a) <= ms && ms < toMs(b)) return code;
+  return "NONE";
+}
+const uttMid = (u) => ((win.utterances[u].start + win.utterances[u].end) / 2) * 1000;
+function locate(text, span) {
+  let a = -1;
+  for (let n = 0; n < (span.nth || 1); n++) { a = text.indexOf(span.text, a + 1); if (a < 0) return -1; }
+  return a;
+}
+function productName(code) {
+  const p = win.catalog.find((x) => x.code === code) || win.saved.catalog.find((x) => x.code === code);
+  return p ? p.name : code === "MULTI" ? "nhiều sản phẩm cùng lúc" : code === "UNKNOWN" ? "không xác định được" : "";
+}
+
+// ---- header and window choice
+function windowProgress(w) {
+  const n = w.utterances.length, d = w.utterances.filter((_, u) => { const x = w.saved.decisions[u] || {}; return (x.spans && x.spans.length) || x.skip; }).length;
+  return [d, n];
+}
+function renderHeader() {
+  let N_ = 0, DD = 0;
+  $("#winSel").innerHTML = D.windows.map((w, i) => {
+    const [d, n] = windowProgress(w); DD += d; N_ += n;
+    const ok = d === n && w.saved.segments ? " ✓" : "";
+    return `<option value="${i}">${w.window} · ${w.window_id.split("_")[0]} · ${w.group} · ${d}/${n}${ok}</option>`;
+  }).join("");
+  $("#winSel").value = D.windows.indexOf(win);
+  const [d, n] = windowProgress(win);
+  $("#progress").textContent = `cửa sổ ${d}/${n} câu · tổng ${DD}/${N_} câu`;
+}
+function openWindow(i) {
+  win = D.windows[i];
+  localStorage.setItem("tl.window", i);
+  cur = Math.min(+(localStorage.getItem(`tl.cur.${win.window}`) || 0), win.utterances.length - 1);
+  closeEditor();
+  audio.src = win.audio;
+  audio.defaultPlaybackRate = audio.playbackRate = +$("#speed").value;
+  $("#title").innerHTML = `<b>Cửa sổ ${win.window}</b>: ${esc(win.title)}` +
+    (win.group === "koc" ? ` · <span class="todo">kênh KOC: người nói mặc định là người có ảnh hưởng (R11)</span>` : "");
+  renderCatalog(); renderSegments(); renderRows(); renderHeader(); showFrame(uttMid(cur));
+  setTimeout(() => scrollToCur("center"), 50);
+}
+
+// ---- catalog
+function renderCatalog() {
+  const added = win.saved.catalog.map((c) => `<li><b>${c.code}</b> <span class="dom">[${c.domain}]</span> ${esc(c.name)} <span class="dom">· ${esc(c.why)}</span> <button data-del="${c.code}" title="Xóa mã này">✕</button></li>`);
+  $("#catalog").innerHTML = win.catalog.map((p) => `<li><b>${p.code}</b> <span class="dom">[${p.domain}]</span> ${esc(p.name)}</li>`).join("") + added.join("") ||
+    "<li>(danh mục trống)</li>";
+}
+$("#catalog").addEventListener("click", (e) => {
+  const code = e.target.dataset.del;
+  if (!code) return;
+  const used = Object.values(win.saved.decisions).some((d) => (d.spans || []).some((s) => s.product === code)) || segments().some((s) => s[2] === code);
+  if (used) return toast(`${code} đang được dùng ở span hay đoạn sản phẩm; đổi chỗ đó trước`);
+  win.saved.catalog = win.saved.catalog.filter((c) => c.code !== code);
+  post({ catalog: { code, deleted: true } });
+  renderCatalog(); renderSegments();
+});
+$("#addX").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target, name = f.name.value.trim(), why = f.why.value.trim();
+  if (!name || !why) return toast("Cần tên và lý do");
+  let k = 1;
+  while (codes().includes(`X${String(k).padStart(2, "0")}`)) k++;
+  const entry = { code: `X${String(k).padStart(2, "0")}`, domain: f.domain.value, name, why };
+  win.saved.catalog.push(entry);
+  post({ catalog: entry });
+  f.name.value = ""; f.why.value = "";
+  renderCatalog(); renderSegments();
+  toast(`Đã thêm ${entry.code}`);
+});
+
+// ---- layer B: segments
+function segOptions(sel) {
+  return codes().concat(["NONE", "OUT_OF_DOMAIN"]).map((c) => `<option ${c === sel ? "selected" : ""}>${c}</option>`).join("");
+}
+function renderSegments() {
+  const segs = segments();
+  $("#segs").innerHTML = segs.map(([a, b, code, note], i) =>
+    `<tr data-i="${i}"><td><input class="start" value="${a}" ${i === 0 ? "disabled" : ""}></td><td class="end">– ${b}</td>` +
+    `<td><select class="code">${segOptions(code)}</select></td><td class="dom" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(productName(code))}">${esc(productName(code))}</td>` +
+    `<td style="width:40%"><input class="note" value="${esc(note || "")}" placeholder="lý do (không bắt buộc)"></td>` +
+    `<td>${i ? '<button class="del" title="Gộp vào đoạn trước">✕</button>' : ""}</td></tr>`).join("");
+  const st = $("#segState");
+  st.textContent = win.saved.segments ? "· đã lưu" : "· bản nháp từ thẻ ghim, chưa lưu: sửa, hoặc bấm “Giữ nguyên bản nháp”";
+  st.className = win.saved.segments ? "" : "draft";
+  $("#segKeep").style.display = win.saved.segments ? "none" : "";
+  $("#pins").textContent = "Thẻ ghim: " + (win.pins.map(([a, b, c]) => `${a}–${b} ${c}`).join("; ") || "(không có)");
+}
+function readSegments() {
+  const rows = [...$("#segs").querySelectorAll("tr")];
+  const starts = rows.map((r, i) => (i === 0 ? 0 : toMs(r.querySelector(".start").value)));
+  let ok = true;
+  rows.forEach((r, i) => {
+    const bad = i > 0 && (starts[i] === null || starts[i] <= starts[i - 1] || starts[i] >= 600000);
+    r.querySelector(".start").classList.toggle("bad", bad);
+    if (bad) ok = false;
+  });
+  if (!ok) return null;
+  return rows.map((r, i) => [mmss(starts[i]), i + 1 < rows.length ? mmss(starts[i + 1]) : "10:00", r.querySelector(".code").value, r.querySelector(".note").value.trim()]);
+}
+function saveSegments(segs) {
+  win.saved.segments = segs;
+  post({ segments: segs });
+  renderSegments(); renderRows(); renderHeader();
+}
+$("#segs").addEventListener("change", (e) => {
+  const segs = readSegments();
+  if (!segs) return toast("Giờ bắt đầu phải dạng mm:ss, tăng dần, trước 10:00");
+  saveSegments(segs);
+});
+$("#segs").addEventListener("click", (e) => {
+  if (!e.target.classList.contains("del")) return;
+  const i = +e.target.closest("tr").dataset.i, segs = readSegments() || segments().map((s) => [...s]);
+  segs[i - 1][1] = segs[i][1];
+  segs.splice(i, 1);
+  saveSegments(segs);
+});
+$("#segSplit").addEventListener("click", () => {
+  const t = Math.round(audio.currentTime) * 1000;
+  const segs = segments().map((s) => [...s]);
+  const i = segs.findIndex(([a, b]) => toMs(a) < t && t < toMs(b));
+  if (i < 0) return toast("Giờ đang phát trùng một ranh giới, hoặc ở ngoài cửa sổ");
+  segs.splice(i + 1, 0, [mmss(t), segs[i][1], segs[i][2], ""]);
+  segs[i][1] = mmss(t);
+  saveSegments(segs);
+  toast(`Đã tách tại ${mmss(t)}: chọn mã cho đoạn mới`);
+});
+$("#segKeep").addEventListener("click", () => saveSegments(segments().map((s) => [...s])));
+
+// ---- layer A: utterance rows
+function rowHTML(u) {
+  const t = win.utterances[u], d = dec(u), spans = d.spans || [];
+  const placed = spans.map((s, j) => ({ a: locate(t.text, s), s, j })).filter((x) => x.a >= 0).sort((x, y) => x.a - y.a);
+  let html = "", p = 0;
+  for (const { a, s, j } of placed) {
+    html += esc(t.text.slice(p, a)) + `<mark class="${RC[s.risk]}" data-j="${j}">${esc(s.text)}</mark>`;
+    p = a + s.text.length;
+  }
+  html += esc(t.text.slice(p));
+  const chips = spans.map((s, j) => `<span class="chip ${RC[s.risk]}" data-j="${j}" title="${esc(s.text)}${s.why ? " · " + esc(s.why) : ""}">` +
+    `${s.aspect} · ${s.risk}${s.rules.length ? " · " + s.rules.join("+") : ""} · ${s.product}${s.flags.length ? " · " + s.flags.join(" ") : ""} ✎</span>`).join("");
+  const skip = d.skip ? `<span class="skip" title="${esc(D.skip_codes[d.skip][0])} · bấm để xóa">${d.skip} ✕</span>` : "";
+  const todo = !spans.length && !d.skip ? `<span class="todo">chưa quyết: bôi đen để gán span, hoặc chọn mã bỏ qua</span>` : "";
+  const keys = Object.keys(D.skip_codes);
+  const bar = spans.length ? "" : `<div class="skipbar">` + keys.map((c, i) => `<button data-skip="${c}" title="${esc(D.skip_codes[c][0])}"><kbd>${SKIP_KEYS[i]}</kbd> ${c}</button>`).join("") + "</div>";
+  return `<div class="when">${u} · ${t.time}<br><button class="play" title="Nghe câu này">▶</button></div>` +
+    `<div><div class="txt">${html || '<span class="todo">(trống)</span>'}</div><div class="meta">${chips}${skip}${todo}<span class="seg">đoạn ${segAt(uttMid(u))}</span></div>${bar}</div>`;
+}
+function renderRow(u) {
+  const el = document.getElementById(`u${u}`);
+  if (!el) return;
+  el.innerHTML = rowHTML(u);
+  el.className = "row" + (decided(u) ? " decided" : "") + (u === cur ? " current" : "") + ($("#onlyTodo").checked && decided(u) && u !== cur ? " hidden" : "");
+}
+function renderRows() {
+  $("#rows").innerHTML = win.utterances.map((_, u) => `<div class="row" id="u${u}" data-u="${u}"></div>`).join("");
+  win.utterances.forEach((_, u) => renderRow(u));
+  renderProblems();
+}
+function renderProblems() {
+  const todo = win.utterances.map((_, u) => u).filter((u) => !decided(u));
+  const unsure = win.utterances.map((_, u) => u).filter((u) => (dec(u).spans || []).some((s) => s.flags.includes("UNSURE")));
+  const parts = [];
+  if (todo.length) parts.push(`chưa quyết ${todo.length} câu: ` + todo.slice(0, 12).map((u) => `<a data-go="${u}">${u}</a>`).join(" ") + (todo.length > 12 ? " …" : ""));
+  if (unsure.length) parts.push("UNSURE: " + unsure.map((u) => `<a data-go="${u}">${u}</a>`).join(" "));
+  if (!win.saved.segments) parts.push("đoạn sản phẩm chưa lưu");
+  $("#probs").innerHTML = parts.length ? parts.join(" · ") : "✓ cửa sổ này đã quyết đủ";
+}
+$("#probs").addEventListener("click", (e) => { if (e.target.dataset.go) setCur(+e.target.dataset.go, "center"); });
+function refresh(u) { renderRow(u); renderProblems(); renderHeader(); }
+function setCur(u, block = "nearest") {
+  if (u < 0 || u >= win.utterances.length) return;
+  const old = cur;
+  cur = u;
+  localStorage.setItem(`tl.cur.${win.window}`, u);
+  renderRow(old); renderRow(u);
+  scrollToCur(block);
+  if (audio.paused) showFrame(uttMid(u));
+}
+function scrollToCur(block) { const el = document.getElementById(`u${cur}`); if (el) el.scrollIntoView({ block, behavior: "auto" }); }
+function setSkip(u, code) {
+  if ((dec(u).spans || []).length) return toast("Câu đã có span: xóa span trước khi chọn mã bỏ qua");
+  if (code) win.saved.decisions[u] = { skip: code }; else delete win.saved.decisions[u];
+  post(code ? { u, skip: code } : { u, spans: [] });
+  refresh(u);
+}
+function saveSpans(u, spans) {
+  if (spans.length) win.saved.decisions[u] = { spans }; else delete win.saved.decisions[u];
+  post({ u, spans });
+  refresh(u);
+}
+$("#rows").addEventListener("click", (e) => {
+  const row = e.target.closest(".row");
+  if (!row) return;
+  const u = +row.dataset.u, btn = e.target.closest("button");
+  if (btn && btn.classList.contains("play")) { setCur(u); playUtt(u); return; }
+  if (btn && btn.dataset.skip) { setCur(u); setSkip(u, btn.dataset.skip); if (decided(u)) step(1); return; }
+  if (e.target.classList.contains("skip")) { setSkip(u, null); return; }
+  if (e.target.dataset.j !== undefined && !getSelection().toString()) { setCur(u); openEditor(u, +e.target.dataset.j); return; }
+  if (u !== cur) setCur(u);
+});
+$("#rows").addEventListener("mouseup", (e) => {
+  const txt = e.target.closest(".txt");
+  if (!txt) return;
+  const u = +txt.closest(".row").dataset.u;
+  const off = selectionIn(txt);
+  if (!off) return;
+  const text = win.utterances[u].text;
+  let [a, b] = off;
+  while (a > 0 && !/\s/.test(text[a - 1])) a--;
+  while (b < text.length && !/\s/.test(text[b])) b++;
+  while (a < b && /\s/.test(text[a])) a++;
+  while (b > a && /\s/.test(text[b - 1])) b--;
+  getSelection().removeAllRanges();
+  if (a >= b) return;
+  if (dec(u).skip) return toast("Câu đang có mã bỏ qua: xóa mã (Backspace) rồi mới gán span");
+  for (const s of dec(u).spans || []) {
+    const x = locate(text, s);
+    if (a < x + s.text.length && x < b) return toast("Span không được chồng lên span đã có (HD2.2); sửa hay xóa span cũ trước");
+  }
+  setCur(u);
+  openEditor(u, null, a, b);
+});
+function selectionIn(el) {
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  if (!el.contains(r.startContainer) || !el.contains(r.endContainer)) return null;
+  const pre = document.createRange();
+  pre.selectNodeContents(el);
+  pre.setEnd(r.startContainer, r.startOffset);
+  const a = pre.toString().length;
+  return [a, a + r.toString().length];
+}
+
+// ---- span editor
+function openEditor(u, j, a, b) {
+  const text = win.utterances[u].text;
+  if (j === null) {
+    const spanText = text.slice(a, b);
+    let nth = 0, i = -1;
+    while ((i = text.indexOf(spanText, i + 1)) >= 0 && i <= a) nth++;
+    const seg = segAt(uttMid(u));
+    const product = codes().includes(seg) ? seg : lastProduct[win.window] || "UNKNOWN";
+    ed = { u, j: null, text: spanText, nth, a, aspect: null, risk: null, rules: new Set(), product, flags: new Set(), why: "" };
+  } else {
+    const s = dec(u).spans[j];
+    ed = { u, j, text: s.text, nth: s.nth || 1, a: locate(text, s), aspect: s.aspect, risk: s.risk, rules: new Set(s.rules), product: s.product, flags: new Set(s.flags), why: s.why || "" };
+  }
+  $("#edNote").value = ed.why;
+  $("#edDelete").style.display = j === null ? "none" : "";
+  $("#edProduct").innerHTML = codes().concat(["MULTI", "UNKNOWN"]).map((c) => `<option value="${c}">${c} ${esc(productName(c)).slice(0, 70)}</option>`).join("");
+  $("#editor").classList.add("open");
+  renderEditor();
+}
+function closeEditor() { ed = null; $("#editor").classList.remove("open"); }
+function renderEditor() {
+  const text = win.utterances[ed.u].text;
+  $("#edText").innerHTML = `câu ${ed.u}: ` + esc(text.slice(0, ed.a)) + `<b>${esc(ed.text)}</b>` + esc(text.slice(ed.a + ed.text.length));
+  $("#edAspect").innerHTML = ASPECTS.map(([c, name], i) => `<button data-aspect="${c}" class="${ed.aspect === c ? "on" : ""}"><kbd>${i + 1}</kbd> ${c} <span class="lab">${name}</span></button>`).join("");
+  const fit = ed.risk && ed.risk !== "KHONG_RUI_RO" ? ed.risk : null;
+  $("#edRules").innerHTML = Object.entries(D.rules).map(([r, [cue, level]]) =>
+    `<button data-rule="${r}" class="${ed.rules.has(r) ? "on" : fit === level ? "fit" : ""}" title="${esc(cue)} · mặc định ${level}">${r} <span class="lab">${esc(cue)}</span></button>`).join("");
+  $("#edRisk").innerHTML = RISKS.map(([c, name, key, cls]) => `<button data-risk="${c}" class="${cls} ${ed.risk === c ? "on" : ""}"><kbd>${key}</kbd> ${name}</button>`).join("");
+  $("#edProduct").value = ed.product;
+  $("#edSegHint").textContent = `đoạn của câu: ${segAt(uttMid(ed.u))} · mặc định lấy mã của đoạn (HD2.5)`;
+  $("#edAsr").classList.toggle("on", ed.flags.has("ASR_ERROR"));
+  $("#edUnsure").classList.toggle("on", ed.flags.has("UNSURE"));
+  $("#edMsg").textContent = "";
+}
+function setRisk(r) { ed.risk = r; if (r === "KHONG_RUI_RO") ed.rules.clear(); renderEditor(); }
+function toggleRule(r) {
+  ed.rules.has(r) ? ed.rules.delete(r) : ed.rules.add(r);
+  if (ed.rules.size) ed.risk = [...ed.rules].map((x) => D.rules[x][1]).sort((x, y) => LEVEL[y] - LEVEL[x])[0];
+  else if (ed.risk !== "KHONG_RUI_RO") ed.risk = null;
+  renderEditor();
+}
+function toggleFlag(f) { ed.flags.has(f) ? ed.flags.delete(f) : ed.flags.add(f); renderEditor(); }
+function saveEditor() {
+  ed.product = $("#edProduct").value;
+  ed.why = $("#edNote").value.trim();
+  const msg = !ed.aspect ? "Chọn khía cạnh" : !ed.risk ? "Chọn mức rủi ro" : ed.risk !== "KHONG_RUI_RO" && !ed.rules.size ? "Mức này cần ít nhất một rule" : "";
+  if (msg) { $("#edMsg").textContent = msg; return; }
+  const span = { text: ed.text, ...(ed.nth > 1 ? { nth: ed.nth } : {}), aspect: ed.aspect, risk: ed.risk,
+                 rules: [...ed.rules].sort(), product: ed.product, flags: [...ed.flags].sort(), why: ed.why, refs: [] };
+  const spans = [...(dec(ed.u).spans || [])];
+  if (ed.j === null) spans.push(span); else spans[ed.j] = span;
+  const text = win.utterances[ed.u].text;
+  spans.sort((x, y) => locate(text, x) - locate(text, y));
+  lastProduct[win.window] = ed.product;
+  const u = ed.u;
+  closeEditor();
+  saveSpans(u, spans);
+}
+function deleteSpan() {
+  const spans = [...dec(ed.u).spans];
+  spans.splice(ed.j, 1);
+  const u = ed.u;
+  closeEditor();
+  saveSpans(u, spans);
+}
+$("#editor").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.aspect) { ed.aspect = b.dataset.aspect; renderEditor(); }
+  else if (b.dataset.rule) toggleRule(b.dataset.rule);
+  else if (b.dataset.risk) setRisk(b.dataset.risk);
+  else if (b.id === "edAsr") toggleFlag("ASR_ERROR");
+  else if (b.id === "edUnsure") toggleFlag("UNSURE");
+  else if (b.id === "edSave") saveEditor();
+  else if (b.id === "edCancel") closeEditor();
+  else if (b.id === "edDelete") deleteSpan();
+});
+$("#edProduct").addEventListener("change", () => { ed.product = $("#edProduct").value; });
+
+// ---- audio
+function playUtt(u) {
+  const t = win.utterances[u];
+  audio.currentTime = t.start;
+  stopAt = $("#follow").checked ? null : t.end;
+  audio.play();
+}
+function tick() {
+  const t = audio.currentTime;
+  $("#clock").textContent = `${mmss(t * 1000)}.${Math.floor(t * 10) % 10}`;
+  if (stopAt !== null && t >= stopAt) { audio.pause(); stopAt = null; }
+  if (!audio.paused) {
+    showFrame(t * 1000);
+    if ($("#follow").checked) {
+      const u = win.utterances.findIndex((x) => x.start <= t && t < x.end);
+      if (u >= 0 && u !== cur) setCur(u, "center");
+    }
+    document.querySelectorAll("#segs tr").forEach((r, i) => {
+      const s = segments()[i];
+      r.classList.toggle("playing", !!s && toMs(s[0]) <= t * 1000 && t * 1000 < toMs(s[1]));
+    });
+    requestAnimationFrame(tick);
+  }
+}
+audio.addEventListener("play", () => { $("#playBtn").textContent = "❚❚ Dừng"; requestAnimationFrame(tick); });
+audio.addEventListener("pause", () => { $("#playBtn").textContent = "▶ Câu"; tick(); });
+audio.addEventListener("seeked", tick);
+$("#playBtn").addEventListener("click", () => (audio.paused ? playUtt(cur) : audio.pause()));
+$("#speed").addEventListener("change", () => { audio.defaultPlaybackRate = audio.playbackRate = +$("#speed").value; localStorage.setItem("tl.speed", $("#speed").value); $("#speed").blur(); });
+$("#follow").addEventListener("change", () => { localStorage.setItem("tl.follow", $("#follow").checked ? "1" : ""); if ($("#follow").checked) stopAt = null; });
+function showFrame(ms) {
+  const f = win.frames;
+  if (!f.length) { $("#frame").removeAttribute("src"); $("#frameTime").textContent = "(không có khung hình)"; return; }
+  let best = 0;
+  for (let i = 1; i < f.length; i++) if (Math.abs(f[i][0] - ms) < Math.abs(f[best][0] - ms)) best = i;
+  const src = `/frame/${win.session_id}/${f[best][1]}`;
+  if ($("#frame").getAttribute("src") !== src) $("#frame").src = src;
+  $("#frameTime").textContent = `khung hình lúc ${mmss(Math.max(0, f[best][0]))} của cửa sổ`;
+}
+$("#frame").addEventListener("click", () => window.open($("#frame").src, "_blank"));
+
+// ---- keys
+function visible(u) { return !$("#onlyTodo").checked || !decided(u) || u === cur; }
+function step(dir) { let u = cur + dir; while (u >= 0 && u < win.utterances.length && !visible(u)) u += dir; setCur(u); }
+document.addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if (ed) {
+    if (e.key === "Escape") { e.preventDefault(); closeEditor(); return; }
+    if (e.key === "Enter" && document.activeElement.tagName !== "SELECT") { e.preventDefault(); saveEditor(); return; }
+    if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const i = "123456".indexOf(e.key);
+    if (i >= 0) { ed.aspect = ASPECTS[i][0]; renderEditor(); }
+    else if (e.key === "v") setRisk("VI_PHAM");
+    else if (e.key === "c") setRisk("CAN_CAN_CU");
+    else if (e.key === "k") setRisk("KHONG_RUI_RO");
+    else if (e.key === "a") toggleFlag("ASR_ERROR");
+    else if (e.key === "u") toggleFlag("UNSURE");
+    else if (e.key === " ") { e.preventDefault(); audio.paused ? playUtt(ed.u) : audio.pause(); }
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = SKIP_KEYS.indexOf(e.key);
+  if (e.key === "ArrowDown" || e.key === "j") step(1);
+  else if (e.key === "ArrowUp" || e.key === "k") step(-1);
+  else if (e.key === "n") {
+    const n = win.utterances.length;
+    for (let d = 1; d <= n; d++) { const u = (cur + d) % n; if (!decided(u)) { setCur(u, "center"); break; } }
+  }
+  else if (e.key === " ") audio.paused ? playUtt(cur) : audio.pause();
+  else if (e.key === "r") playUtt(cur);
+  else if (e.key === "ArrowLeft") audio.currentTime = Math.max(0, audio.currentTime - 2);
+  else if (e.key === "ArrowRight") audio.currentTime = audio.currentTime + 2;
+  else if (e.key === "Backspace" || e.key === "Delete") { if (dec(cur).skip) setSkip(cur, null); }
+  else if (k >= 0 && k < Object.keys(D.skip_codes).length) {
+    if ((dec(cur).spans || []).length) { toast("Câu đã có span"); return; }
+    setSkip(cur, Object.keys(D.skip_codes)[k]);
+    if (decided(cur)) step(1);
+  }
+  else return;
+  e.preventDefault();
+});
+$("#winSel").addEventListener("change", () => { audio.pause(); openWindow(+$("#winSel").value); $("#winSel").blur(); });
+// a clicked button or checkbox keeps the focus, and Space or Enter would press it again: hand the keys back to the page
+document.addEventListener("click", (e) => { const b = e.target.closest("button, input[type=checkbox]"); if (b && !b.closest("form")) b.blur(); });
+$("#onlyTodo").addEventListener("change", () => { renderRows(); scrollToCur("center"); });
+
+fetch("/data").then((r) => r.json()).then((data) => {
+  D = data;
+  $("#speed").value = localStorage.getItem("tl.speed") || "1";
+  $("#follow").checked = !!localStorage.getItem("tl.follow");
+  openWindow(Math.min(+(localStorage.getItem("tl.window") || 0), D.windows.length - 1));
+});
+</script>
+</body>
+</html>
