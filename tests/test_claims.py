@@ -1,4 +1,6 @@
-from liveclaim.dataset.claims import skip_map, val_channels, window_examples
+import json
+
+from liveclaim.dataset.claims import load_eval, skip_map, val_channels, window_examples
 from liveclaim.text import normalize, word_span, words_of
 
 
@@ -46,3 +48,28 @@ def test_validation_channels_come_from_train_only():
                  "group": ("official", "koc", "seller")[i % 3]} for i in range(12)]
     picked = val_channels({"channels": channels}, {c["code"] for c in channels})
     assert len(picked) == 7 and not picked & {"C9", "C10", "C11"}
+
+
+def _batch(root, name, reviewed):
+    batch = root / "main" / name
+    batch.mkdir(parents=True)
+    (batch / "windows.json").write_text(json.dumps([{"window": 1, "window_id": f"{name}_w1"}]))
+    (batch / "audited_labels.json").write_text(json.dumps({"windows": {"1": {"spans": [], "skips": {}}}}))
+    if reviewed:
+        (batch / "review_user.txt").write_text("ok")
+
+
+def test_test_set_takes_only_reviewed_batches(tmp_path):
+    _batch(tmp_path, "t01", reviewed=True)
+    _batch(tmp_path, "t02", reviewed=False)
+    (tmp_path / "main" / "test").mkdir()  # the hand-labeling folder is not a batch
+    pairs, unreviewed = load_eval("test", tmp_path)
+    assert [w["window_id"] for w, _ in pairs] == ["t01_w1"]
+    assert unreviewed == ["t02"]
+
+
+def test_dev_set_keeps_unreviewed_batches_as_provisional(tmp_path):
+    _batch(tmp_path, "d01", reviewed=True)
+    _batch(tmp_path, "d02", reviewed=False)
+    pairs, unreviewed = load_eval("dev", tmp_path)
+    assert len(pairs) == 2 and unreviewed == ["d02"]

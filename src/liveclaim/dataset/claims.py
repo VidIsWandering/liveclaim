@@ -118,6 +118,17 @@ def load_windows(labels_root: Path = LABELS, pattern: str = "b*", reviewed: bool
     return pairs
 
 
+def load_eval(fold: str, labels_root: Path = LABELS) -> tuple[list[tuple[dict, dict]], list[str]]:
+    """(window, labels) of the dev or test batches, and the names of the batches the owner has not reviewed yet.
+
+    Dev also takes unreviewed batches (provisional numbers, as before the dev review). Test takes only reviewed
+    batches (`tNN/review_user.txt`), so no test number is ever computed on labels the owner has not seen."""
+    pattern = {"dev": "d*", "test": "t0*"}[fold]
+    batches = [p for p in sorted((labels_root / "main").glob(pattern)) if (p / "audited_labels.json").exists()]
+    unreviewed = [p.name for p in batches if not (p / "review_user.txt").exists()]
+    return load_windows(labels_root, pattern, reviewed=fold == "test"), unreviewed
+
+
 def export(out: Path) -> collections.Counter:
     split = json.loads(SPLIT.read_text(encoding="utf-8"))
     fold_of = {c["code"]: c["split"] for c in split["channels"]}

@@ -2,12 +2,13 @@
 
     uv run python scripts/t2_eval.py --set dev     # dev batches d01-d06; provisional while any is unreviewed
     uv run python scripts/t2_eval.py --set val     # the held-out train channels the Kaggle kernel picks epochs on
+    uv run python scripts/t2_eval.py --set test    # test batches t01-t06, only those the owner has reviewed
 
 The metrics are score() of kaggle/t2/train.py, copied here because that file imports torch: strict and partial
 span-F1 (partial: same aspect, overlap at least half of the longer span), word level, per aspect, risk macro-F1 on
 gold spans and end to end on partial matches. One utterance per model call, as in the pipeline (int8 activations
 are scaled per batch). Results by channel group too, into data/derived/t2_eval_<set>.json, and the predictions
-into t2_eval_<set>_predictions.jsonl beside it (scripts/t4_eval.py --dev reads them).
+into t2_eval_<set>_predictions.jsonl beside it (scripts/t4_eval.py --dev and --test read them).
 """
 
 import argparse
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from liveclaim.dataset.claims import SPLIT, load_windows, val_channels, window_examples
+from liveclaim.dataset.claims import SPLIT, load_eval, load_windows, val_channels, window_examples
 from liveclaim.t2 import ClaimExtractor
 
 ASPECTS = ["CONG_DUNG", "THANH_PHAN_AN_TOAN", "XUAT_XU_CHUNG_NHAN", "GIA", "KHUYEN_MAI", "BAO_HANH_DOI_TRA"]
@@ -112,23 +113,23 @@ def predict(model: ClaimExtractor, examples: list[dict]) -> list[dict]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--set", choices=["dev", "val"], default="dev")
+    ap.add_argument("--set", choices=["dev", "val", "test"], default="dev")
     args = ap.parse_args()
-    if args.set == "dev":
-        pairs = load_windows(pattern="d*", reviewed=False)
-        unreviewed = sorted(p.name for p in Path("data/labeling/main").glob("d*")
-                            if p.is_dir() and not (p / "review_user.txt").exists())
+    if args.set in ("dev", "test"):
+        pairs, unreviewed = load_eval(args.set)
     else:
         pairs = load_windows()
         split = json.loads(SPLIT.read_text(encoding="utf-8"))
         held_out = val_channels(split, {w["session_id"].split("_")[0] for w, _ in pairs})
         pairs = [(w, labels) for w, labels in pairs if w["session_id"].split("_")[0] in held_out]
         unreviewed = []
+    if not pairs:
+        raise SystemExit(f"{args.set}: no batch to score yet ({', '.join(unreviewed)} not reviewed)")
     examples = [e for w, labels in pairs for e in window_examples(w, labels)[0]]
     model = ClaimExtractor(MODEL)
     preds = predict(model, examples)
     result = {"set": args.set, "windows": len(pairs), "utterances": len(examples),
-              "provisional": bool(unreviewed), "unreviewed_batches": unreviewed, "all": score(preds),
+              "provisional": bool(unreviewed) and args.set == "dev", "unreviewed_batches": unreviewed, "all": score(preds),
               "by_group": {g: score([p for p in preds if p["group"] == g]) for g in sorted({p["group"] for p in preds})}}
     out = Path(f"data/derived/t2_eval_{args.set}.json")
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1))
@@ -136,8 +137,9 @@ def main() -> None:
         for row in preds:  # the format of the Kaggle run's val_predictions.jsonl, which t4_eval reads
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     a = result["all"]
+    note = "left out until reviewed" if args.set == "test" else "not reviewed"
     print(f"{args.set}: {len(pairs)} windows, {len(examples)} utterances, {a['strict']['n_gold']} gold spans"
-          + (f" (PROVISIONAL: {', '.join(unreviewed)} not reviewed)" if unreviewed else ""))
+          + (f" (PARTIAL: {', '.join(unreviewed)} {note})" if unreviewed else ""))
     for name in ("strict", "partial", "word_level", "utterance_has_claim"):
         m = a[name]
         print(f"  {name:20} P {m['p']:.3f}  R {m['r']:.3f}  F1 {m['f1']:.3f}")

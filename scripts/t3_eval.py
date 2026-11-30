@@ -1,11 +1,12 @@
 """Evaluate T3 baselines on the reviewed layer B windows (docs/05-danh-gia.md): the product of each
 utterance against the gold segment, and of each claim against its gold product.
 
-    uv run python scripts/t3_eval.py [--dev]
+    uv run python scripts/t3_eval.py [--dev] [--test]
 
 Parameters are picked on the train fold and reported on the val fold of `liveclaim.dataset.claims`:
 seven train channels that T2 also holds out until dev labels exist. `--dev` also reports the dev batches, with their
-audited labels even before the owner's review (provisional numbers).
+audited labels even before the owner's review (provisional numbers). `--test` reports the test batches the owner has
+reviewed (`liveclaim.dataset.claims.load_eval`).
 
 A mix-up between catalog entries of one line that differ only in size counts as right (guideline v15 §2.5,
 `liveclaim.dataset.catalog.size_variants`); the strict row shows the online tracker without that allowance.
@@ -19,7 +20,7 @@ import re
 import numpy as np
 
 from liveclaim.dataset.catalog import same_product, size_variants
-from liveclaim.dataset.claims import SPLIT, load_windows, val_channels
+from liveclaim.dataset.claims import SPLIT, load_eval, load_windows, val_channels
 from liveclaim.t3 import (
     NONE,
     Params,
@@ -49,13 +50,18 @@ def at(intervals: list, t: float) -> str | None:
     return None
 
 
-def load(dev: bool = False) -> list[dict]:
+def load(dev: bool = False, test: bool = False) -> list[dict]:
     split = json.loads(SPLIT.read_text(encoding="utf-8"))
     pairs = load_windows()
     held_out = val_channels(split, {w["session_id"].split("_")[0] for w, _ in pairs})
-    if dev:
-        pairs += load_windows(pattern="d*", reviewed=False)
+    for fold, wanted in (("dev", dev), ("test", test)):
+        if wanted:
+            more, unreviewed = load_eval(fold)
+            pairs += more
+            if unreviewed:
+                print(f"{fold}: {', '.join(unreviewed)} not reviewed" + (", left out" if fold == "test" else ""))
     dev_channels = {c["code"] for c in split["channels"] if c["split"] == "dev"}
+    test_channels = {c["code"] for c in split["channels"] if c["split"] == "test"}
     windows = []
     for window, labels in pairs:
         channel = window["session_id"].split("_")[0]
@@ -71,7 +77,8 @@ def load(dev: bool = False) -> list[dict]:
         pins = [at(window["pins"], u["end"]) for u in utts]
         gold = [at(labels["segments"], (u["start"] + u["end"]) / 2) or NONE for u in utts]
         claims = [(s["u"], s["product"]) for s in labels["spans"] if re.fullmatch(r"[PX]\d+", s["product"])]
-        fold = "dev" if channel in dev_channels else "val" if channel in held_out else "train"
+        fold = ("dev" if channel in dev_channels else "test" if channel in test_channels
+                else "val" if channel in held_out else "train")
         windows.append({"fold": fold, "codes": codes, "names": names, "variants": size_variants(rows),
                         "scores": scores, "pins": pins, "gold": gold, "claims": claims, "group": window["group"],
                         "session_id": window["session_id"], "start_ms": window["window_start_ms"],
@@ -112,12 +119,14 @@ def score(windows: list[dict], predictor, strict: bool = False) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dev", action="store_true")
+    ap.add_argument("--test", action="store_true")
     args = ap.parse_args()
-    windows = load(args.dev)
+    windows = load(args.dev, args.test)
     train = [w for w in windows if w["fold"] == "train"]
     val = [w for w in windows if w["fold"] == "val"]
     dev = [w for w in windows if w["fold"] == "dev"]
-    print(len(train), "train windows,", len(val), "val windows,", len(dev), "dev windows")
+    test = [w for w in windows if w["fold"] == "test"]
+    print(len(train), "train windows,", len(val), "val windows,", len(dev), "dev windows,", len(test), "test windows")
     best, best_params = -1.0, None
     for stay, pin, lex, none in itertools.product(*GRID.values()):
         params = Params(stay, pin, lex, none)
@@ -127,7 +136,7 @@ def main() -> None:
     print("picked on train:", best_params, round(best, 3))
 
     def row(name: str, predictor, strict: bool = False) -> None:
-        for fold, data in (("train", train), ("val", val), ("dev", dev)):
+        for fold, data in (("train", train), ("val", val), ("dev", dev), ("test", test)):
             if not data:
                 continue
             m = score(data, predictor, strict)
