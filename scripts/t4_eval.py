@@ -6,6 +6,7 @@
     uv run python scripts/t4_eval.py --no-llm --test      # reviewed test spans, same precedents
                                                           # (run scripts/t2_eval.py --set test first)
     uv run python scripts/t4_eval.py --url http://localhost:28090 --per-class 4     # explanations for hand rating
+    uv run python scripts/t4_eval.py --test --per-class 34 --out data/t4/explanations_test.jsonl   # resumable
 
 Precedents are the reviewed claims of the train channels. Claims come from the seven held-out channels, on gold
 spans, so the level is judged apart from span extraction. A citation counts when the claim has reviewed rules and
@@ -135,9 +136,14 @@ def main() -> None:
     chunks = {c.id: c for c in load_chunks()}
     system = system_prompt(chunks)
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    done = set()  # resumable: claims already in the file are skipped, new ones appended
+    if args.out.exists():
+        done = {json.loads(line)["claim"]["text"] for line in args.out.read_text(encoding="utf-8").splitlines() if line}
     seconds = []
-    with args.out.open("w", encoding="utf-8") as f:
+    with args.out.open("a", encoding="utf-8") as f:
         for c, level, near in sample:
+            if c["text"] in done:
+                continue
             voted, rules = vote(near)
             risk = combine(level, voted)
             cited = [f"{chunks[i].citation}: {chunks[i].text}" for i in articles_of(rules)[:3] if i in chunks]
@@ -152,6 +158,9 @@ def main() -> None:
             f.write(json.dumps({"claim": c, "risk": risk, "cited": cited, "reason": reason, "seconds": round(seconds[-1], 1)},
                                ensure_ascii=False) + "\n")
             f.flush()
+    if not seconds:
+        print("nothing left to explain")
+        return
     print(f"{len(seconds)} explanations; seconds per call: median {sorted(seconds)[len(seconds) // 2]:.1f}, "
           f"first {seconds[0]:.1f}, max {max(seconds):.1f}")
 
