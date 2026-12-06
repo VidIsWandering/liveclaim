@@ -77,3 +77,14 @@ def test_train_audit_scope_is_the_sample_and_the_unsure_rest(monkeypatch):
     monkeypatch.setattr(layer_c, "train_sample", lambda items: {"S:0", "S:1"})
     props = {"S:0": {}, "S:1": {"unsure": True}, "S:2": {"unsure": True}, "S:3": {}, "D:0": {"unsure": True}}
     assert layer_c.train_audit_scope(items, props) == {"S:0", "S:1", "S:2"}
+
+
+def test_mask_mentions_hides_usernames_and_display_names():
+    import layer_c
+
+    assert layer_c.mask_mentions("@Lê Bích Ngọc alo bạn ơi") == "@user alo bạn ơi"
+    assert layer_c.mask_mentions("@thaihuan99 sáng : srm") == "@user sáng : srm"
+    assert layer_c.mask_mentions("@srm, da dầu...") == "@user, da dầu..."
+    assert layer_c.mask_mentions("mã 6 xuống nữa k shop ơi @") == "mã 6 xuống nữa k shop ơi @"
+    assert layer_c.mask_mentions("Bielenda với 377 nào trắng hơn ạ @@") == "Bielenda với 377 nào trắng hơn ạ @@"
+    assert layer_c.mask_mentions("@Cưng ơii.") == "@user ơii."

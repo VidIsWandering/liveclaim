@@ -387,6 +387,56 @@ def audits() -> dict[str, dict]:
     return out
 
 
+def mask_mentions(text: str) -> str:
+    """Replace each @mention by "@user": the word after "@" and up to four more words that start with a capital, since
+    TikTok writes display names ("@Lê Bích Ngọc alo" -> "@user alo"). A lone "@" stays."""
+    words, out, i = text.split(" "), [], 0
+    while i < len(words):
+        w = words[i]
+        k = w.find("@")
+        if k >= 0 and len(w) > k + 1 and w[k + 1] != "@":
+            out.append(w[:k] + "@user" + "".join(ch for ch in w[k + 1:] if ch in ",.!?:;)"))
+            j = i + 1
+            while j < len(words) and j - i <= 4 and words[j][:1].isupper() and words[j][-1:] not in ",.!?:;":
+                j += 1
+            if j < len(words) and j - i <= 4 and words[j][:1].isupper():  # last name word carries the punctuation
+                out[-1] += "".join(ch for ch in words[j] if ch in ",.!?:;")
+                j += 1
+            i = j
+            continue
+        out.append(w)
+        i += 1
+    return " ".join(out)
+
+
+def training_rows() -> list[dict]:
+    """Train and dev comments with their reference intent, for the T5 classifier (test stays local: it is scored
+    after the owner's review). The reference is the owner's saved label, else Claude's audit, else (train only)
+    Haiku's proposal; a comment still unsure after the audit, or unsure and not audited, is left out. Text leaves
+    the machine with @mentions masked, next to the seller's last two utterances; no viewer data."""
+    items, props, done, checked = load_items(), proposals(), saved(), audits()
+    speech_of: dict[str, tuple] = {}
+    out = []
+    for r in items:
+        if r["split"] not in ("train", "dev"):
+            continue
+        ref, source = done.get(r["id"]), "owner"
+        if ref is None and r["split"] == "train":
+            ref, source = checked.get(r["id"]), "audit"
+            if ref is None:
+                ref, source = props.get(r["id"]), "haiku"
+        if ref is None or (source != "owner" and ref.get("unsure")):
+            continue
+        if r["session_id"] not in speech_of:
+            speech_of[r["session_id"]] = speech(r["session_id"])
+        ends, texts = speech_of[r["session_id"]]
+        k = bisect.bisect_right(ends, r["t_ms"])
+        out.append({"id": r["id"], "split": r["split"], "text": mask_mentions(r["text"]),
+                    "said": mask_mentions(" / ".join(texts[max(0, k - 2):k])[-300:]),
+                    "intent": ref["intent"], "source": source, "copies": len(r["copies"])})
+    return out
+
+
 def saved() -> dict[str, dict]:
     out = {}
     for line in LABELS.open(encoding="utf-8") if LABELS.exists() else []:
