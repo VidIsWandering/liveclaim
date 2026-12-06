@@ -16,6 +16,7 @@ x-spark: &spark
     - ./spark/apps:/opt/liveclaim/apps:ro
     - ../src:/opt/liveclaim/src:ro
     - ../models/t2:/opt/liveclaim/models/t2:ro
+    - ../models/t5:/opt/liveclaim/models/t5:ro
     - ./spark/conf/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
     - ivy-cache:/opt/ivy
 

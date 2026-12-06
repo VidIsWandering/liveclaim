@@ -39,6 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from liveclaim.collector.comments import CommentFilter
+from liveclaim.t5 import mask_mentions
 
 ARCHIVE = Path("/mnt/d/liveclaim/sessions")
 REGISTRY = Path("dataset/windows.json")
@@ -385,28 +386,6 @@ def audits() -> dict[str, dict]:
             a = json.loads(line)
             out[a["id"]] = a
     return out
-
-
-def mask_mentions(text: str) -> str:
-    """Replace each @mention by "@user": the word after "@" and up to four more words that start with a capital, since
-    TikTok writes display names ("@Lê Bích Ngọc alo" -> "@user alo"). A lone "@" stays."""
-    words, out, i = text.split(" "), [], 0
-    while i < len(words):
-        w = words[i]
-        k = w.find("@")
-        if k >= 0 and len(w) > k + 1 and w[k + 1] != "@":
-            out.append(w[:k] + "@user" + "".join(ch for ch in w[k + 1:] if ch in ",.!?:;)"))
-            j = i + 1
-            while j < len(words) and j - i <= 4 and words[j][:1].isupper() and words[j][-1:] not in ",.!?:;":
-                j += 1
-            if j < len(words) and j - i <= 4 and words[j][:1].isupper():  # last name word carries the punctuation
-                out[-1] += "".join(ch for ch in words[j] if ch in ",.!?:;")
-                j += 1
-            i = j
-            continue
-        out.append(w)
-        i += 1
-    return " ".join(out)
 
 
 def training_rows() -> list[dict]:

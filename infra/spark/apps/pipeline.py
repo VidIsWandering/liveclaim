@@ -42,6 +42,7 @@ ASR_URL = "http://asr:8000/transcribe"
 ASR_BATCH = 16
 SERVICE_RETRIES = 6  # about a minute of backoff, enough for a service restart
 T2_MODEL = "/opt/liveclaim/models/t2"
+T5_MODEL = "/opt/liveclaim/models/t5"  # the intent classifier; without it T5 falls back on the rules
 T2_URL = "http://claims:8000/extract"
 WEBHDFS = "http://namenode:9870/webhdfs/v1/liveclaim/raw"
 SESSION_IDLE_MS = 30 * 60 * 1000  # a session silent this long is over and its state is dropped
@@ -213,15 +214,22 @@ def claims_of(session_id: str, rows: pd.DataFrame, saved: dict) -> tuple[list[di
 
 
 def signals_of(session_id: str, rows: pd.DataFrame, products: list | None) -> list[dict]:
-    """T5: each new comment with its intent and the product being presented when it came."""
-    from liveclaim.t5 import ProductHistory, intent_of, product_at
+    """T5: each new comment with its intent and the product being presented when it came. The intent comes from
+    the ViSoBERT classifier in this worker (Embedded), with the rules' complaints kept, when its model is mounted,
+    else from the rules alone."""
+    from liveclaim.t5 import ProductHistory, intent_of, mask_mentions, product_at, shared_classifier
 
     history = ProductHistory(products)
-    now = int(time.time() * 1000)
     comments = rows[rows["comment_id"].notna() & rows["text"].notna()].sort_values("t_ms")
+    texts = list(comments["text"])
+    if texts and os.path.exists(f"{T5_MODEL}/t5.json"):
+        intents = shared_classifier(T5_MODEL).classify([mask_mentions(t) for t in texts])
+    else:
+        intents = [intent_of(t) for t in texts]
+    now = int(time.time() * 1000)
     return [{"v": 1, "comment_id": c.comment_id, "session_id": session_id, "t_ms": int(c.t_ms), "text": c.text,
-             "intent": intent_of(c.text), "product": product_at(history, int(c.t_ms)), "emitted_ms": int(c.emitted_ms),
-             "signaled_ms": now} for c in comments.itertuples(index=False)]
+             "intent": intent, "product": product_at(history, int(c.t_ms)), "emitted_ms": int(c.emitted_ms),
+             "signaled_ms": now} for c, intent in zip(comments.itertuples(index=False), intents, strict=True)]
 
 
 def session_claims(key: tuple, frames: Iterator[pd.DataFrame], state: GroupState) -> Iterator[pd.DataFrame]:

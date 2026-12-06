@@ -100,6 +100,28 @@ def product_at(history: ProductHistory, t_ms: int) -> str:
     return history.at(t_ms) or NONE
 
 
+def mask_mentions(text: str) -> str:
+    """Replace each @mention by "@user": the word after "@" and up to four more words that start with a capital, since
+    TikTok writes display names ("@Lê Bích Ngọc alo" -> "@user alo"). A lone "@" stays."""
+    words, out, i = text.split(" "), [], 0
+    while i < len(words):
+        w = words[i]
+        k = w.find("@")
+        if k >= 0 and len(w) > k + 1 and w[k + 1] != "@":
+            out.append(w[:k] + "@user" + "".join(ch for ch in w[k + 1:] if ch in ",.!?:;)"))
+            j = i + 1
+            while j < len(words) and j - i <= 4 and words[j][:1].isupper() and words[j][-1:] not in ",.!?:;":
+                j += 1
+            if j < len(words) and j - i <= 4 and words[j][:1].isupper():  # last name word carries the punctuation
+                out[-1] += "".join(ch for ch in words[j] if ch in ",.!?:;")
+                j += 1
+            i = j
+            continue
+        out.append(w)
+        i += 1
+    return " ".join(out)
+
+
 class IntentClassifier:
     """The fine-tuned intent classifier (kaggle/t5/train.py): ONNX int8 on CPU, with the training kernel's input,
     the comment text and, when the exported run used it, the seller's last two utterances as a second segment.
@@ -107,7 +129,8 @@ class IntentClassifier:
 
     With `rules=True` (the deployed method, chosen on dev 07/12/2026 before test was scored) a comment the rules
     call NGHI_NGO_PHAN_ANH keeps that intent: the rules are precise on that rare class (0.80 on dev) where the
-    classifier misses most of it. Dev macro-F1: rules 0.579, classifier 0.621, both 0.691."""
+    classifier misses most of it. Dev macro-F1, int8, one comment per call: rules 0.579, classifier 0.598, both
+    0.675 (fp32: 0.628 and 0.699, at 2.2 times the CPU)."""
 
     def __init__(self, model_dir: str, threads: int = 1):
         import json
@@ -129,9 +152,11 @@ class IntentClassifier:
         self.session = ort.InferenceSession(str(root / "model.int8.onnx"), options, providers=["CPUExecutionProvider"])
         self.pad = self.tokenizer.token_to_id("<pad>") or 1
 
-    def classify(self, texts: list[str], said: list[str] | None = None, batch: int = 16,
+    def classify(self, texts: list[str], said: list[str] | None = None, batch: int = 1,
                  rules: bool = True) -> list[str]:
-        """Intent of each comment; `said` is the seller's last two utterances joined by " / " (last 300 chars)."""
+        """Intent of each comment; `said` is the seller's last two utterances joined by " / " (last 300 chars).
+        One comment per model call by default: int8 activations are scaled per batch, so batching would let the
+        other comments of a batch change a label, and a replayed comment could get another one (as in T2)."""
         import numpy as np
 
         out: list[str] = []
@@ -149,3 +174,13 @@ class IntentClassifier:
             logits = self.session.run(None, {"input_ids": ids, "attention_mask": mask})[0]
             out += [self.intents[j] for j in logits.argmax(-1)]
         return [NGHI if rules and intent_of(t) == NGHI else o for t, o in zip(texts, out, strict=True)]
+
+
+_classifiers: dict[str, IntentClassifier] = {}
+
+
+def shared_classifier(model_dir: str) -> IntentClassifier:
+    """One classifier per process, cached in this imported module (see liveclaim.t2.shared_extractor)."""
+    if model_dir not in _classifiers:
+        _classifiers[model_dir] = IntentClassifier(model_dir)
+    return _classifiers[model_dir]
