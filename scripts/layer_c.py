@@ -170,6 +170,14 @@ def train_sample(items: list[dict]) -> set[str]:
     return set(train[:round(len(train) * SAMPLE_SHARE)])
 
 
+def train_audit_scope(items: list[dict], props: dict[str, dict]) -> set[str]:
+    """The train comments Claude Opus audits: the owner's sample, then (decided 30/11, done 07/12/2026, before any
+    model trains on train) the comments outside it that Haiku marked unsure. Nobody reviews the latter after Opus."""
+    sample = train_sample(items)
+    return sample | {r["id"] for r in items if r["split"] == "train" and r["id"] not in sample
+                     and props.get(r["id"], {}).get("unsure")}
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     """95% interval of a proportion k/n."""
     if not n:
@@ -264,14 +272,15 @@ def brief(fold: str, n: int) -> Path:
 
 
 def audit_runs(fold: str) -> list[list[dict]]:
-    """The comments the owner reviews (all of dev and test, the train sample), in runs of about AUDIT_SIZE, never splitting a
-    session. Once a run's brief is written, the run keeps its comments (those still in the items), as in `runs`."""
+    """The comments Claude audits (all of dev and test; on train the owner's sample, then Haiku's unsure ones outside
+    it), in runs of about AUDIT_SIZE, never splitting a session. Once a run's brief is written, the run keeps its
+    comments (those still in the items), as in `runs`."""
     items = load_items()
     by_id = {r["id"]: r for r in items}
     fixed = [[by_id[i] for i in re.findall(r"^\[([^\]]+)\] ", b.read_text(encoding="utf-8"), flags=re.MULTILINE)
               if i in by_id] for b in sorted(WORK.glob(f"audit_{fold}_[0-9][0-9].txt"))]
     briefed = {r["id"] for run in fixed for r in run}
-    keep = train_sample(items) if fold == "train" else {r["id"] for r in items if r["split"] == fold}
+    keep = train_audit_scope(items, proposals()) if fold == "train" else {r["id"] for r in items if r["split"] == fold}
     chosen = [r for r in items if r["id"] in keep and r["id"] not in briefed]
     if not chosen:
         return fixed

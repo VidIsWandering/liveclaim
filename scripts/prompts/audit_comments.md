@@ -10,6 +10,11 @@ On test the guideline is frozen at v18 until test is scored: apply it as written
 your final reply for the owner (their answer applies to test labels only); do not settle it yourself by analogy beyond
 what the guideline supports, mark the comment `unsure` instead.
 
+On train comments outside the owner's 20% sample (Haiku marked them unsure; audited before any model trains on train),
+nobody reviews after you: your label is the final training label. Settle every case the guideline and context allow,
+keep `unsure` only when they truly do not, and list the open questions in your final reply with your recommended
+answer.
+
 ## Read first
 
 1. The definition and every settled point, with `sed -n '/^## 3. Lớp C/,/^## 4\./p' docs/annotation-guideline.md`

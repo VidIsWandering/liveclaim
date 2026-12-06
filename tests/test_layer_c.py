@@ -68,3 +68,12 @@ def test_audit_runs_take_all_of_test_without_splitting_a_session(tmp_path, monke
     got = [[r["id"] for r in run] for run in layer_c.audit_runs("test")]
     assert sorted(i for run in got for i in run) == sorted(r["id"] for r in items if r["split"] == "test")
     assert all(len({i.split(":")[0] for i in run}) == len(run) // 3 for run in got)
+
+
+def test_train_audit_scope_is_the_sample_and_the_unsure_rest(monkeypatch):
+    import layer_c
+
+    items = [{"id": f"S:{i}", "split": "train"} for i in range(10)] + [{"id": "D:0", "split": "dev"}]
+    monkeypatch.setattr(layer_c, "train_sample", lambda items: {"S:0", "S:1"})
+    props = {"S:0": {}, "S:1": {"unsure": True}, "S:2": {"unsure": True}, "S:3": {}, "D:0": {"unsure": True}}
+    assert layer_c.train_audit_scope(items, props) == {"S:0", "S:1", "S:2"}
