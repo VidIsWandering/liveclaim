@@ -103,7 +103,11 @@ def product_at(history: ProductHistory, t_ms: int) -> str:
 class IntentClassifier:
     """The fine-tuned intent classifier (kaggle/t5/train.py): ONNX int8 on CPU, with the training kernel's input,
     the comment text and, when the exported run used it, the seller's last two utterances as a second segment.
-    Imports onnxruntime and tokenizers lazily, so the rule baseline above stays pure Python."""
+    Imports onnxruntime and tokenizers lazily, so the rule baseline above stays pure Python.
+
+    With `rules=True` (the deployed method, chosen on dev 07/12/2026 before test was scored) a comment the rules
+    call NGHI_NGO_PHAN_ANH keeps that intent: the rules are precise on that rare class (0.80 on dev) where the
+    classifier misses most of it. Dev macro-F1: rules 0.579, classifier 0.621, both 0.691."""
 
     def __init__(self, model_dir: str, threads: int = 1):
         import json
@@ -125,7 +129,8 @@ class IntentClassifier:
         self.session = ort.InferenceSession(str(root / "model.int8.onnx"), options, providers=["CPUExecutionProvider"])
         self.pad = self.tokenizer.token_to_id("<pad>") or 1
 
-    def classify(self, texts: list[str], said: list[str] | None = None, batch: int = 16) -> list[str]:
+    def classify(self, texts: list[str], said: list[str] | None = None, batch: int = 16,
+                 rules: bool = True) -> list[str]:
         """Intent of each comment; `said` is the seller's last two utterances joined by " / " (last 300 chars)."""
         import numpy as np
 
@@ -143,4 +148,4 @@ class IntentClassifier:
                 mask[k, :len(e.ids)] = 1
             logits = self.session.run(None, {"input_ids": ids, "attention_mask": mask})[0]
             out += [self.intents[j] for j in logits.argmax(-1)]
-        return out
+        return [NGHI if rules and intent_of(t) == NGHI else o for t, o in zip(texts, out, strict=True)]

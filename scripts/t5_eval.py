@@ -66,13 +66,15 @@ def main() -> None:
                 ends, texts = speech[r["session_id"]]
                 k = layer_c.bisect.bisect_right(ends, r["t_ms"])
                 said.append(layer_c.mask_mentions(" / ".join(texts[max(0, k - 2):k])[-300:]))
-            learned = model.classify([layer_c.mask_mentions(r["text"]) for r in rows], said)
-            cpairs = [(ref[r["id"]]["intent"], p) for r, p in zip(rows, learned, strict=True)]
-            cmacro, ctable = f1_table(cpairs)
-            cheavy = [p for r, p in zip(rows, cpairs, strict=True) for _ in range(weight[r["id"]])]
-            print(f"  classifier: intent macro-F1 {cmacro:.3f}; counting copies {f1_table(cheavy)[0]:.3f}")
-            for c, (p, rc, f, n) in ctable.items():
-                print(f"    {c:18} P {p:.2f} R {rc:.2f} F1 {f:.2f} (n={n})")
+            texts = [layer_c.mask_mentions(r["text"]) for r in rows]
+            for label, use_rules in (("classifier", False), ("classifier + rule NGHI (deployed)", True)):
+                learned = model.classify(texts, said, rules=use_rules)
+                cpairs = [(ref[r["id"]]["intent"], p) for r, p in zip(rows, learned, strict=True)]
+                cmacro, ctable = f1_table(cpairs)
+                cheavy = [p for r, p in zip(rows, cpairs, strict=True) for _ in range(weight[r["id"]])]
+                print(f"  {label}: intent macro-F1 {cmacro:.3f}; counting copies {f1_table(cheavy)[0]:.3f}")
+                for c, (p, rc, f, n) in ctable.items():
+                    print(f"    {c:18} P {p:.2f} R {rc:.2f} F1 {f:.2f} (n={n})")
         hits = Counter()
         for r in rows:
             sid = r["session_id"]

@@ -27,3 +27,26 @@ def test_product_is_the_one_being_presented_at_the_comment():
     h.add(5000, "P02")
     assert h.changes == [[1000, "P01"], [5000, "P02"]]
     assert product_at(h, 500) == "NONE" and product_at(h, 4999) == "P01" and product_at(h, 5000) == "P02"
+
+
+def test_classifier_keeps_the_rules_complaints_only_when_asked():
+    import numpy as np
+
+    from liveclaim.t5 import IntentClassifier
+
+    class Encoding:
+        ids = (0, 5, 2)
+
+    class Tokenizer:
+        def encode(self, *texts):
+            return Encoding()
+
+    class Session:  # always says HOI_THONG_TIN
+        def run(self, _, feeds):
+            return [np.tile([[5.0, 0.0, 0.0, 0.0]], (feeds["input_ids"].shape[0], 1))]
+
+    c = IntentClassifier.__new__(IntentClassifier)
+    c.tokenizer, c.session, c.context, c.pad, c.intents = Tokenizer(), Session(), False, 1, [HOI, MUA, NGHI, KHAC]
+    texts = ["hàng fake hả shop, sao mua về khác hình", "giá bao nhiêu"]
+    assert c.classify(texts) == [NGHI, HOI]
+    assert c.classify(texts, rules=False) == [HOI, HOI]
