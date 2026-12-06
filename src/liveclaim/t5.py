@@ -98,3 +98,49 @@ class ProductHistory:
 def product_at(history: ProductHistory, t_ms: int) -> str:
     """The product of a comment made at t_ms."""
     return history.at(t_ms) or NONE
+
+
+class IntentClassifier:
+    """The fine-tuned intent classifier (kaggle/t5/train.py): ONNX int8 on CPU, with the training kernel's input,
+    the comment text and, when the exported run used it, the seller's last two utterances as a second segment.
+    Imports onnxruntime and tokenizers lazily, so the rule baseline above stays pure Python."""
+
+    def __init__(self, model_dir: str, threads: int = 1):
+        import json
+        from pathlib import Path
+
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        root = Path(model_dir)
+        config = json.loads((root / "t5.json").read_text(encoding="utf-8"))
+        self.intents: list[str] = config["intents"]
+        self.context: bool = config["context"]
+        self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
+        self.tokenizer.enable_truncation(config["max_len"], strategy="only_second" if self.context else "longest_first")
+        self.tokenizer.no_padding()
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads
+        options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(str(root / "model.int8.onnx"), options, providers=["CPUExecutionProvider"])
+        self.pad = self.tokenizer.token_to_id("<pad>") or 1
+
+    def classify(self, texts: list[str], said: list[str] | None = None, batch: int = 16) -> list[str]:
+        """Intent of each comment; `said` is the seller's last two utterances joined by " / " (last 300 chars)."""
+        import numpy as np
+
+        out: list[str] = []
+        for i in range(0, len(texts), batch):
+            chunk = texts[i:i + batch]
+            encs = ([self.tokenizer.encode(t, s or "-") for t, s in zip(chunk, (said or [""] * len(texts))[i:i + batch],
+                                                                         strict=True)]
+                    if self.context else [self.tokenizer.encode(t) for t in chunk])
+            n = max(len(e.ids) for e in encs)
+            ids = np.full((len(encs), n), self.pad, dtype=np.int64)
+            mask = np.zeros((len(encs), n), dtype=np.int64)
+            for k, e in enumerate(encs):
+                ids[k, :len(e.ids)] = e.ids
+                mask[k, :len(e.ids)] = 1
+            logits = self.session.run(None, {"input_ids": ids, "attention_mask": mask})[0]
+            out += [self.intents[j] for j in logits.argmax(-1)]
+        return out

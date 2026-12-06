@@ -1,13 +1,15 @@
 """T5 baseline on layer C (docs/03-ai.md T5): the rule intents and the product linking against the labels.
 
-    uv run python scripts/t5_eval.py [--split train dev test]
+    uv run python scripts/t5_eval.py [--split train dev test] [--classifier models/t5]
 
 The reference is the owner's saved label when there is one, else the Haiku proposal (provisional: not reviewed yet,
 and told to follow the layer B segment, so product agreement with it favours the segment). Test is scored only on
 comments the owner has saved: its proposals are never a reference. Product linking compares
 the pinned card at the comment with the T5 linker, the layer B segment standing in for the T3 tracker (codes outside
 the streaming catalog, X01… and OUT_OF_DOMAIN, are NONE there). A mix-up between catalog entries that differ only in
-size counts as right (guideline v15 §2.5, `liveclaim.dataset.catalog.size_variants`).
+size counts as right (guideline v15 §2.5, `liveclaim.dataset.catalog.size_variants`). With --classifier, the
+fine-tuned intent classifier is scored next to the rules, on the same comments and with the training input (comment
+text with @mentions masked, the seller's last two utterances).
 """
 
 import argparse
@@ -19,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import layer_c
 
 from liveclaim.dataset.catalog import same_product, size_variants
-from liveclaim.t5 import INTENTS, ProductHistory, intent_of, product_at
+from liveclaim.t5 import INTENTS, IntentClassifier, ProductHistory, intent_of, product_at
 
 
 def f1_table(pairs: list[tuple[str, str]]) -> tuple[float, dict]:
@@ -37,7 +39,9 @@ def f1_table(pairs: list[tuple[str, str]]) -> tuple[float, dict]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--split", nargs="+", default=["train", "dev"])
+    ap.add_argument("--classifier", help="model dir of the fine-tuned classifier (models/t5)")
     args = ap.parse_args()
+    model = IntentClassifier(args.classifier, threads=2) if args.classifier else None
     items, props, saved, segs = layer_c.load_items(), layer_c.proposals(), layer_c.saved(), layer_c.segments()
     cats: dict = {}
     for fold in args.split:
@@ -54,6 +58,21 @@ def main() -> None:
         for c, (p, rc, f, n) in table.items():
             print(f"  {c:18} P {p:.2f} R {rc:.2f} F1 {f:.2f} (n={n})")
         print("  confusion (reference -> rules):", dict(Counter(f"{g}->{p}" for g, p in pairs if g != p).most_common(6)))
+        if model:
+            said, speech = [], {}
+            for r in rows:
+                if r["session_id"] not in speech:
+                    speech[r["session_id"]] = layer_c.speech(r["session_id"])
+                ends, texts = speech[r["session_id"]]
+                k = layer_c.bisect.bisect_right(ends, r["t_ms"])
+                said.append(layer_c.mask_mentions(" / ".join(texts[max(0, k - 2):k])[-300:]))
+            learned = model.classify([layer_c.mask_mentions(r["text"]) for r in rows], said)
+            cpairs = [(ref[r["id"]]["intent"], p) for r, p in zip(rows, learned, strict=True)]
+            cmacro, ctable = f1_table(cpairs)
+            cheavy = [p for r, p in zip(rows, cpairs, strict=True) for _ in range(weight[r["id"]])]
+            print(f"  classifier: intent macro-F1 {cmacro:.3f}; counting copies {f1_table(cheavy)[0]:.3f}")
+            for c, (p, rc, f, n) in ctable.items():
+                print(f"    {c:18} P {p:.2f} R {rc:.2f} F1 {f:.2f} (n={n})")
         hits = Counter()
         for r in rows:
             sid = r["session_id"]
