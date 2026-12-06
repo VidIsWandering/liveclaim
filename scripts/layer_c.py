@@ -3,7 +3,7 @@
     uv run python scripts/layer_c.py sample [--extra train=1600 dev=270 test=410]
     uv run python scripts/layer_c.py brief train 1    # data/labeling/layer_c/train_01.txt: one proposal run
     uv run python scripts/layer_c.py check train 1    # validate proposals_train_01.jsonl
-    uv run python scripts/layer_c.py audit-brief dev 1    # audit_dev_01.txt: comments the owner reviews, with Haiku's label
+    uv run python scripts/layer_c.py audit-brief dev 1    # audit_dev_01.txt: comments the owner reviews, with the proposal
     uv run python scripts/layer_c.py audit-check dev 1    # validate audit_dev_01.jsonl
     uv run python scripts/layer_c.py serve            # labeling and review page on http://localhost:28098
     uv run python scripts/layer_c.py status
@@ -15,7 +15,8 @@ comments from each labeled window (evenly over its time), and with `--extra` mor
 split's sessions, evenly over time and spread over channels, so that a few busy channels do not make up the set. Each
 item lists its `copies`. Comment ids are `<session_id>:<line of events.jsonl.gz>`, the ids the replay gives `lc.comment`,
 so the streaming T5 can be scored on them. Train and dev get a proposal from Claude Haiku that the owner reviews; test
-is labeled by hand from scratch, without a proposal (docs/02-du-lieu.md §5.8). Every save on the page is appended to
+(decided 06/12/2026, as layers A and B on 29/11) gets one from Claude Sonnet, then Claude Opus audits all of it and the
+owner reviews all of it, with guideline v18 frozen (docs/02-du-lieu.md §5.8). Every save on the page is appended to
 `labels.jsonl`; the last line of a comment wins.
 
 The owner reviews all of dev but only a fixed 20% of train (decided 24/11/2026): that sample measures how often Haiku
@@ -58,6 +59,7 @@ BRIEF_SIZE = 150
 PORT = 28098
 SAMPLE_SHARE = 0.2
 AUDIT_SIZE = 135
+PROPOSER = {"train": "Haiku", "dev": "Haiku", "test": "Sonnet"}
 
 
 def mmss(ms: int) -> str:
@@ -228,12 +230,13 @@ def seconds(clock: str) -> int:
 
 def segments() -> dict[str, list]:
     """Window id -> layer B segments [start ms, end ms, code] in session time, from the reviewed or audited labels
-    (and the kept pilot window, CH23, as in liveclaim.dataset.claims.load_windows)."""
+    of train (b*), dev (d*) and test (t*) batches, and the kept pilot window, CH23. Training code never reads t*
+    (liveclaim.dataset.claims.load_windows globs b*); here the segments only give context and the T5 stand-in."""
     def spans(w: dict, labels: dict) -> list:
         return [[w["window_start_ms"] + seconds(a) * 1000, w["window_start_ms"] + seconds(b) * 1000, code]
                 for a, b, code, *_ in labels[str(w["window"])]["segments"]]
     out = {}
-    for batch in sorted(LABELED.glob("[bd]*")):
+    for batch in sorted(LABELED.glob("[bdt]*")):
         labels = batch / "audited_labels.json"
         if not labels.exists():
             continue
@@ -261,7 +264,7 @@ def brief(fold: str, n: int) -> Path:
 
 
 def audit_runs(fold: str) -> list[list[dict]]:
-    """The comments the owner reviews (all of dev, the train sample), in runs of about AUDIT_SIZE, never splitting a
+    """The comments the owner reviews (all of dev and test, the train sample), in runs of about AUDIT_SIZE, never splitting a
     session. Once a run's brief is written, the run keeps its comments (those still in the items), as in `runs`."""
     items = load_items()
     by_id = {r["id"]: r for r in items}
@@ -283,19 +286,19 @@ def audit_runs(fold: str) -> list[list[dict]]:
 
 
 def audit_brief(fold: str, n: int) -> Path:
-    """The text an audit run reads: the proposal brief of these comments, each with Haiku's label."""
+    """The text an audit run reads: the proposal brief of these comments, each with the proposed label."""
     stale = WORK / f"audit_{fold}_{n:02d}.txt"
     if n == 1 and stale.exists() and not (WORK / f"audit_{fold}_01.jsonl").exists():
         for old in WORK.glob(f"audit_{fold}_[0-9][0-9].txt"):  # no run has used them: cut the runs again
             old.unlink()
     items, props = audit_runs(fold)[n - 1], proposals()
 
-    def haiku(r: dict) -> str:
+    def proposed(r: dict) -> str:
         p = props[r["id"]]
-        return (f"\n  HAIKU: {p['intent']} · {p['product']}" + (" · chưa chắc" if p.get("unsure") else "")
+        return (f"\n  ĐỀ XUẤT: {p['intent']} · {p['product']}" + (" · chưa chắc" if p.get("unsure") else "")
                 + (f" · {p['why']}" if p.get("why") else ""))
     out = WORK / f"audit_{fold}_{n:02d}.txt"
-    out.write_text(render(items, haiku), encoding="utf-8")
+    out.write_text(render(items, proposed), encoding="utf-8")
     print(f"{out}: {len(items)} comments from {len({r['session_id'] for r in items})} sessions "
           f"(run {n} of {len(audit_runs(fold))})")
     return out
@@ -398,12 +401,13 @@ def page_data() -> dict:
     for r in items:
         s = sessions[r["session_id"]]
         k = bisect.bisect_right(s["ends"], r["t_ms"])
-        p = props.get(r["id"]) if r["split"] != "test" else None
+        p = props.get(r["id"])
         rows.append({"id": r["id"], "split": r["split"], "session": r["session_id"], "time": mmss(r["t_ms"]),
                      "text": r["text"], "copies": len(r["copies"]), "said": s["texts"][max(0, k - 2):k],
                      "pin": pinned_at(s["cat"], r["t_ms"]),
                      "segment": next((c for a, b, c in segs.get(r["window_id"], []) if a <= r["t_ms"] < b), None),
-                     "proposal": p and {k2: p.get(k2) for k2 in ("intent", "product", "unsure", "why")},
+                     "proposal": p and {**{k2: p.get(k2) for k2 in ("intent", "product", "unsure", "why")},
+                                        "by": PROPOSER[r["split"]]},
                      "audit": (a := checked.get(r["id"])) and {k2: a.get(k2) for k2 in ("intent", "product", "unsure", "why")},
                      "sample": r["id"] in sample, "saved": done.get(r["id"])})
     return {"intents": INTENTS, "rows": rows,
@@ -450,12 +454,12 @@ def serve() -> None:
 def status() -> None:
     items, props, done, checked = load_items(), proposals(), saved(), audits()
     sample = train_sample(items)
-    for fold in ("dev", "train"):
+    for fold in ("dev", "train", "test"):
         ids = [r["id"] for run in audit_runs(fold) for r in run]
         a = [i for i in ids if i in checked]
         if a:
             moved = sum((checked[i]["intent"], checked[i]["product"]) != (props[i]["intent"], props[i]["product"]) for i in a)
-            line = f"audit {fold}: {len(a)}/{len(ids)} audited, Claude changed Haiku on {moved}"
+            line = f"audit {fold}: {len(a)}/{len(ids)} audited, Claude changed {PROPOSER[fold]} on {moved}"
             seen = [i for i in a if i in done]
             if seen:
                 same = sum((done[i]["intent"], done[i]["product"]) == (checked[i]["intent"], checked[i]["product"]) for i in seen)
@@ -492,7 +496,7 @@ def main() -> None:
     p.add_argument("--extra", nargs="*", default=[], help="split=count from outside the labeled windows")
     for name in ("brief", "check", "audit-brief", "audit-check"):
         p = sub.add_parser(name)
-        p.add_argument("fold", choices=("train", "dev"))
+        p.add_argument("fold", choices=("train", "dev", "test"))
         p.add_argument("n", type=int)
     sub.add_parser("serve")
     sub.add_parser("status")

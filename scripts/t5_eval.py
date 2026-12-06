@@ -1,9 +1,10 @@
 """T5 baseline on layer C (docs/03-ai.md T5): the rule intents and the product linking against the labels.
 
-    uv run python scripts/t5_eval.py [--split train dev]
+    uv run python scripts/t5_eval.py [--split train dev test]
 
 The reference is the owner's saved label when there is one, else the Haiku proposal (provisional: not reviewed yet,
-and told to follow the layer B segment, so product agreement with it favours the segment). Product linking compares
+and told to follow the layer B segment, so product agreement with it favours the segment). Test is scored only on
+comments the owner has saved: its proposals are never a reference. Product linking compares
 the pinned card at the comment with the T5 linker, the layer B segment standing in for the T3 tracker (codes outside
 the streaming catalog, X01… and OUT_OF_DOMAIN, are NONE there). A mix-up between catalog entries that differ only in
 size counts as right (guideline v15 §2.5, `liveclaim.dataset.catalog.size_variants`).
@@ -40,7 +41,7 @@ def main() -> None:
     items, props, saved, segs = layer_c.load_items(), layer_c.proposals(), layer_c.saved(), layer_c.segments()
     cats: dict = {}
     for fold in args.split:
-        rows = [r for r in items if r["split"] == fold and (r["id"] in saved or r["id"] in props)]
+        rows = [r for r in items if r["split"] == fold and (r["id"] in saved or (fold != "test" and r["id"] in props))]
         if not rows:
             continue
         ref = {r["id"]: saved.get(r["id"]) or props[r["id"]] for r in rows}

@@ -59,7 +59,7 @@
   <p><b>Sản phẩm</b>: mã được nhắc, kể cả nhắc ngầm ("em số ba", "cái chai xanh", hỏi ngay khi sản phẩm đang được giới thiệu), không thì NONE.
   <kbd>n</kbd> NONE · <kbd>g</kbd> sản phẩm đang ghim · <kbd>d</kbd> sản phẩm của đoạn (lớp B) · <kbd>p</kbd> chọn mã khác.</p>
   <p><kbd>Enter</kbd> lưu và sang bình luận kế · <kbd>j</kbd>/<kbd>k</kbd> hoặc <kbd>↓</kbd>/<kbd>↑</kbd> di chuyển · <kbd>c</kbd> ghi chú.
-  Tập train và dev có đề xuất của Claude Haiku; ở dev và mẫu train, Claude Opus đã kiểm duyệt trước và nhãn của Claude được chọn sẵn. Dòng <b>≠ Claude sửa</b> là chỗ Claude khác Haiku: xem kỹ, vì đó là chỗ hai bên bất đồng. Chỗ hai bên cùng gán vẫn có thể cùng sai. Tập test gán từ đầu, không có đề xuất.</p>
+  Tập train và dev có đề xuất của Claude Haiku; ở dev và mẫu train, Claude Opus đã kiểm duyệt trước và nhãn của Claude được chọn sẵn. Dòng <b>≠ Claude sửa</b> là chỗ Claude khác Haiku: xem kỹ, vì đó là chỗ hai bên bất đồng. Chỗ hai bên cùng gán vẫn có thể cùng sai. Tập test có đề xuất của Claude Sonnet, Claude Opus kiểm duyệt hết, nhãn của Claude được chọn sẵn như dev.</p>
 </details>
 <div id="layout">
   <main id="rows"></main>
@@ -70,7 +70,7 @@ const NAMES = {HOI_THONG_TIN: "1 Hỏi thông tin", Y_DINH_MUA: "2 Muốn mua", 
 let data, rows = [], current = 0;
 const $ = id => document.getElementById(id);
 
-function state(r) {  // what the row shows: the saved label, else Claude's audit, else Haiku's proposal, else nothing
+function state(r) {  // what the row shows: the saved label, else Claude's audit, else the proposal, else nothing
   if (!r.edit) {
     const s = r.saved || r.audit || r.proposal || {};
     r.edit = {intent: s.intent || null, product: s.product || "NONE", note: (r.saved && r.saved.note) || ""};
@@ -111,7 +111,7 @@ function render() {
     const line = (who, p, cls) => `<div class="prop${cls}${p.unsure ? " unsure" : ""}">${who}: ${p.intent} · ${p.product}${p.unsure ? " · chưa chắc" : ""}${p.why ? " · " + esc(p.why) : ""}</div>`;
     const a = r.audit, h = r.proposal;
     const changed = a && h && (a.intent !== h.intent || a.product !== h.product);
-    const prop = (a ? line(changed ? "Claude sửa" : "Claude đồng ý", a, changed ? " changed" : "") : "") + (h && (!a || changed || h.why) ? line("Haiku", h, "") : "");
+    const prop = (a ? line(changed ? "Claude sửa" : "Claude đồng ý", a, changed ? " changed" : "") : "") + (h && (!a || changed || h.why) ? line(h.by || "Haiku", h, "") : "");
     const copies = r.copies ? ` <span class="time">×${r.copies + 1} trong 2 phút</span>` : "";
     div.innerHTML = `<div class="time">${r.time}</div><div class="text">${esc(r.text)}${copies}</div>
       <div class="ctx">ghim ${r.pin || "-"}${r.segment ? " · đoạn " + r.segment : ""} · ${said}</div>${prop}
