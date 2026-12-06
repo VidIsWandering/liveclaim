@@ -30,9 +30,12 @@ LR = 3e-5
 OUT = "/kaggle/working/t5"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 RUNS = [  # encoder, seller speech as a second segment, seed
-    ("uitnlp/visobert", False, 13), ("uitnlp/visobert", False, 42), ("uitnlp/visobert", False, 7),
-    ("uitnlp/visobert", True, 13), ("uitnlp/visobert", True, 42), ("uitnlp/visobert", True, 7),
-    ("xlm-roberta-base", False, 13), ("xlm-roberta-base", True, 13),
+    # version 2 (07/12): visobert ctx0 and ctx1 x seeds 13, 42, 7; xlm-roberta-base ctx0 and ctx1 seed 13
+    # version 3: the seeds xlm-roberta-base ctx1 lacked, ctx0 once more, and the best visobert run, so the
+    # exported run is the best of comparable runs
+    # version 4: the configuration chosen by the mean over seeds (visobert ctx0, 0.622 +- 0.006; xlm-roberta-base
+    # swung from 0.43 to 0.67 across seeds and often lost NGHI_NGO_PHAN_ANH), its best seed, exported alone
+    ("uitnlp/visobert", False, 42),
 ]
 
 
