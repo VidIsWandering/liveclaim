@@ -35,6 +35,8 @@ SEED = 42
 MODELS = ["intfloat/multilingual-e5-small", "intfloat/multilingual-e5-base"]
 OUT = "/kaggle/working/t3"
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+if DEVICE == "cpu":  # the CPU fallback kernel (scripts/kaggle_t3.py --cpu): the base model would take most of a day
+    MODELS = MODELS[:1]
 
 
 def same(a: str, b: str, variants: dict) -> bool:
