@@ -6,6 +6,7 @@
     uv run python scripts/layer_c.py audit-brief dev 1    # audit_dev_01.txt: comments the owner reviews, with the proposal
     uv run python scripts/layer_c.py audit-check dev 1    # validate audit_dev_01.jsonl
     uv run python scripts/layer_c.py serve            # labeling and review page on http://localhost:28098
+    uv run python scripts/layer_c.py serve --relabel  # the blind 10% re-label of test (docs/02-du-lieu.md §5.8 step 5)
     uv run python scripts/layer_c.py status
 
 `sample` first collapses repeats: a comment with the same text (case, spaces and punctuation aside) within 2 minutes
@@ -24,6 +25,10 @@ is wrong, and the other train proposals stay as silver labels until the measured
 `status` prints the sample's agreement with a 95% interval. Before the owner reviews, Claude Opus audits the comments the
 owner will see (dev and the train sample, decided 24/11/2026): the page then shows Claude's label, with Haiku's beside
 it where they differ. The sample's error rate is still Haiku's, since the owner's label is compared to Haiku's.
+
+With --relabel the page shows a fixed 10% of test comments (drawn by a hash of the id, like the train sample) with no
+proposal, audit or earlier label, and saves to relabel/labels.jsonl, a file no training or evaluation reads;
+scripts/agreement.py compares it with the reviewed labels.
 """
 
 import argparse
@@ -61,6 +66,9 @@ PORT = 28098
 SAMPLE_SHARE = 0.2
 AUDIT_SIZE = 135
 PROPOSER = {"train": "Haiku", "dev": "Haiku", "test": "Sonnet"}
+RELABEL = WORK / "relabel"
+RELABEL_SHARE = 0.1
+BLIND = False  # serve --relabel
 
 
 def mmss(ms: int) -> str:
@@ -169,6 +177,13 @@ def train_sample(items: list[dict]) -> set[str]:
     train = sorted((r["id"] for r in items if r["split"] == "train"),
                    key=lambda i: hashlib.sha256(f"layer-c-sample:{i}".encode()).hexdigest())
     return set(train[:round(len(train) * SAMPLE_SHARE)])
+
+
+def relabel_sample(items: list[dict]) -> set[str]:
+    """The fixed 10% of test comments the owner labels again, blind (decided 07/12/2026)."""
+    test = sorted((r["id"] for r in items if r["split"] == "test"),
+                  key=lambda i: hashlib.sha256(f"layer-c-relabel:{i}".encode()).hexdigest())
+    return set(test[:round(len(test) * RELABEL_SHARE)])
 
 
 def train_audit_scope(items: list[dict], props: dict[str, dict]) -> set[str]:
@@ -416,9 +431,14 @@ def training_rows() -> list[dict]:
     return out
 
 
-def saved() -> dict[str, dict]:
+def labels_path() -> Path:
+    return RELABEL / "labels.jsonl" if BLIND else LABELS
+
+
+def saved(path: Path | None = None) -> dict[str, dict]:
+    path = path or labels_path()
     out = {}
-    for line in LABELS.open(encoding="utf-8") if LABELS.exists() else []:
+    for line in path.open(encoding="utf-8") if path.exists() else []:
         row = json.loads(line)
         out[row["id"]] = row
     return out
@@ -427,6 +447,9 @@ def saved() -> dict[str, dict]:
 def page_data() -> dict:
     items, props, done, segs, checked = load_items(), proposals(), saved(), segments(), audits()
     sample = train_sample(items)
+    if BLIND:  # nothing the first labeling left: no proposal, no audit, no earlier label
+        keep = relabel_sample(items)
+        items, props, checked, sample = [r for r in items if r["id"] in keep], {}, {}, set()
     sessions = {}
     for r in items:
         if r["session_id"] not in sessions:
@@ -448,7 +471,7 @@ def page_data() -> dict:
                                         "by": PROPOSER[r["split"]]},
                      "audit": (a := checked.get(r["id"])) and {k2: a.get(k2) for k2 in ("intent", "product", "unsure", "why")},
                      "sample": r["id"] in sample, "saved": done.get(r["id"])})
-    return {"intents": INTENTS, "rows": rows,
+    return {"intents": INTENTS, "rows": rows, "blind": BLIND,
             "sessions": {k: {"split": v["split"], "group": v["group"], "products": v["products"]}
                          for k, v in sessions.items()}}
 
@@ -476,7 +499,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         line = {"id": row["id"], "intent": row["intent"], "product": row.get("product") or "NONE",
                 "note": row.get("note") or "", "saved_at": int(time.time())}
-        with LABELS.open("a", encoding="utf-8") as f:
+        if BLIND:
+            line["by"] = "owner, blind re-label, guideline v18"
+        path = labels_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
         self.reply(b"{}", "application/json")
 
@@ -485,7 +512,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve() -> None:
-    print(f"http://localhost:{PORT}", flush=True)
+    print(f"http://localhost:{PORT}" + (f" (blind re-label, saves to {labels_path()})" if BLIND else ""), flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
 
 
@@ -536,7 +563,7 @@ def main() -> None:
         p = sub.add_parser(name)
         p.add_argument("fold", choices=("train", "dev", "test"))
         p.add_argument("n", type=int)
-    sub.add_parser("serve")
+    sub.add_parser("serve").add_argument("--relabel", action="store_true", help="the blind 10%% re-label of test")
     sub.add_parser("status")
     args = ap.parse_args()
     if args.cmd == "sample":
@@ -550,6 +577,8 @@ def main() -> None:
     elif args.cmd == "audit-check":
         raise SystemExit(0 if check(args.fold, args.n, audit=True) else 1)
     elif args.cmd == "serve":
+        global BLIND
+        BLIND = args.relabel
         serve()
     else:
         status()

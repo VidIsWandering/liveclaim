@@ -41,7 +41,7 @@
 </head>
 <body>
 <header>
-  <h1>Lớp C</h1>
+  <h1 id="title">Lớp C</h1>
   <select id="split" aria-label="Tập"></select>
   <select id="session" aria-label="Phiên"></select>
   <label><input type="checkbox" id="todo"> chỉ bình luận chưa lưu</label>
@@ -202,6 +202,10 @@ document.addEventListener("keydown", ev => {
 
 (async () => {
   data = await (await fetch("/data")).json();
+  if (data.blind) {  // the blind re-label: say so, so the page is not taken for the review page
+    $("title").textContent = "Lớp C: gán lại mù 10% test";
+    document.title = "Lớp C: gán lại mù";
+  }
   for (const s of ["train", "dev", "test"]) if (data.rows.some(r => r.split === s)) $("split").add(new Option(s, s));
   if (data.rows.some(r => r.split === "dev")) $("split").value = "dev";  // dev first: it is reviewed in full
   $("split").onchange = () => { fillSessions(); render(); };
