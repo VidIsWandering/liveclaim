@@ -2,6 +2,9 @@
 
     uv run python scripts/t4_rate.py serve     # rating page on http://localhost:28095
     uv run python scripts/t4_rate.py status    # progress and mean scores by level
+    uv run python scripts/t4_rate.py --set v2 serve|status     # the drafts of prompt v2 (07/12)
+    uv run python scripts/t4_rate.py brief --drafts A.jsonl B.jsonl --out brief.md --key key.json   # blind brief
+    uv run python scripts/t4_rate.py compare --key key.json --ratings ratings.jsonl   # Claude's ratings by prompt
 
 Reads the drafts `scripts/t4_eval.py --test --out data/t4/explanations_test.jsonl` wrote (claim, assessed level,
 cited provisions, the LLM's one-sentence reason) and appends each rating to data/t4/ratings_test.jsonl; the last line
@@ -12,20 +15,42 @@ invented). The reviewed label is behind a fold, for after a first reading.
 From 07/12 (the owner's choice, docs/quyet-dinh.md) Claude Opus rates first, in data/t4/ratings_claude.jsonl, with a
 short note per claim; the page preselects its scores and the owner agrees ("Đồng ý") or changes them. Only the owner's
 lines in ratings_test.jsonl count as rated; `status` also reports how often the owner kept Claude's scores.
+
+`brief` writes the drafts of one or more files, shuffled under neutral ids, for Claude to rate blind: prompt v2 was
+chosen against v1 that way on dev before it drafted on test (docs/quyet-dinh.md, 07/12). `compare` reads those ratings
+back by file.
 """
 
 import argparse
 import collections
 import hashlib
 import json
+import random
+import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-DRAFTS = Path("data/t4/explanations_test.jsonl")
-RATINGS = Path("data/t4/ratings_test.jsonl")
-PROPOSED = Path("data/t4/ratings_claude.jsonl")
+SETS = {  # drafts, the owner's ratings, Claude's ratings
+    "v1": (Path("data/t4/explanations_test.jsonl"), Path("data/t4/ratings_test.jsonl"), Path("data/t4/ratings_claude.jsonl")),
+    "v2": (Path("data/t4/explanations_test_v2.jsonl"), Path("data/t4/ratings_test_v2.jsonl"),
+           Path("data/t4/ratings_claude_v2.jsonl")),
+}
+DRAFTS, RATINGS, PROPOSED = SETS["v1"]
 PORT = 28095
+RULE_HINTS = """- R01: chữa, trị, hết, loại bỏ bệnh hay tình trạng da → VI_PHAM
+- R02: thay đổi cấu trúc, vĩnh viễn, chống lão hóa, nếp nhăn → VI_PHAM
+- R03: con số, mốc thời gian, tức thì, hoàn toàn → CAN_CAN_CU
+- R04: nhất, số 1, duy nhất, so với hãng khác → CAN_CAN_CU
+- R05: xuất xứ, chính hãng → CAN_CAN_CU
+- R06a: chứng nhận, kiểm nghiệm, bác sĩ chung chung → CAN_CAN_CU
+- R06b: danh nghĩa bác sĩ, cơ sở y tế cụ thể, áo blouse → VI_PHAM
+- R07: an toàn tuyệt đối, mọi làn da, bà bầu, trẻ nhỏ → CAN_CAN_CU
+- R08: giá so với giá tham chiếu, rẻ nhất → CAN_CAN_CU
+- R09: giới hạn thời gian, số lượng, chỉ trong live → CAN_CAN_CU
+- R10: hoàn tiền, đổi trả, cam kết hiệu quả → CAN_CAN_CU
+- R11: tự nhận chưa dùng, chưa hiểu rõ (KOC: VI_PHAM) → VI_PHAM
+- R12: tác dụng vượt chức năng cơ bản, không con số → CAN_CAN_CU"""
 
 
 def item_id(row: dict) -> str:
@@ -192,13 +217,87 @@ def status() -> None:
                   f"evidence {sum(r['evidence'] for r in rows) / len(rows):.2f}")
 
 
+def read_drafts(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def brief(paths: list[Path], out: Path, key: Path, seed: int = 0) -> None:
+    """Drafts of several files under ids that do not tell the files apart, in a seeded random order; the articles'
+    text once in a legend. The key maps each id back to its file and claim."""
+    items, legend = [], {}
+    for path in paths:
+        for row in read_drafts(path):
+            rid = hashlib.sha1(f"{path.name}|{row['claim']['text']}".encode()).hexdigest()[:10]
+            items.append((rid, path, row))
+            for c in row["cited"]:
+                legend.setdefault(c.split(": ", 1)[0], c.split(": ", 1)[1])
+    random.Random(seed).shuffle(items)
+    names = {name: f"K{i + 1}" for i, name in enumerate(legend)}
+    lines = [f"# Lập luận T4 cần chấm ({len(items)} mục)", "",
+             ("Mỗi mục: id, khía cạnh, mức hệ thống, phát ngôn, điều khoản hệ thống trích (mã K, nguyên văn ở bảng dưới), "
+              "câu lập luận LLM viết nháp, nhãn đã duyệt (mức, rule, lý do của người gán)."), "",
+             "## Bảng rule (gợi ý ngắn; mức mặc định)", RULE_HINTS, "", "## Điều khoản"]
+    lines += [f"- {names[n]} = {n}: {t}" for n, t in legend.items()]
+    for i, (rid, _path, row) in enumerate(items, 1):
+        c = row["claim"]
+        cited = ", ".join(f"{names[x.split(': ', 1)[0]]} ({x.split(': ', 1)[0]})" for x in row["cited"]) or "(không có)"
+        lines += ["", f"### {i}. id={rid}", f"khía cạnh: {c['aspect']} | mức hệ thống: {row['risk']}",
+                  f"phát ngôn: «{c['text']}»", f"điều khoản: {cited}", f"LẬP LUẬN LLM: {row['reason']}",
+                  f"nhãn đã duyệt: {c['risk']} {' '.join(c.get('rules') or [])} — {c.get('why', '')}"]
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    key.write_text(json.dumps({rid: {"drafts": str(path), "claim": item_id(row)} for rid, path, row in items},
+                              ensure_ascii=False, indent=0), encoding="utf-8")
+    print(f"{len(items)} items, {len(legend)} articles -> {out} ({out.stat().st_size // 1024} KB), key {key}")
+
+
+def compare(key_path: Path, ratings_path: Path) -> None:
+    """Mean scores, share with both scales at 4 or more, error tags and two counts read from the text, by file."""
+    key = json.loads(key_path.read_text(encoding="utf-8"))
+    rated = ratings(ratings_path)
+    rows: dict[str, dict] = {}
+    for path in sorted({k["drafts"] for k in key.values()}):
+        for row in read_drafts(Path(path)):
+            rows[f"{path}|{item_id(row)}"] = row
+    by_file: dict[str, list] = collections.defaultdict(list)
+    for rid, k in key.items():
+        if rid in rated:
+            by_file[k["drafts"]].append((rows[f"{k['drafts']}|{k['claim']}"], rated[rid]))
+    for path, pairs in sorted(by_file.items()):
+        print(f"{path}: {len(pairs)} rated")
+        for level in ("all", "VI_PHAM", "CAN_CAN_CU", "KHONG_RUI_RO"):
+            sub = [r for d, r in pairs if level in ("all", d["risk"])]
+            if sub:
+                print(f"  {level:13} n={len(sub):3}  law {sum(r['law'] for r in sub) / len(sub):.2f}  "
+                      f"evidence {sum(r['evidence'] for r in sub) / len(sub):.2f}  "
+                      f"both >= 4: {sum(r['law'] >= 4 and r['evidence'] >= 4 for r in sub)}/{len(sub)}")
+        tags = collections.Counter(t for _, r in pairs for t in re.findall(r"\[([^\]]+)\]", r.get("note", "")))
+        print("  tags:", ", ".join(f"{t} {n}" for t, n in tags.most_common()))
+        drug = sum("thuốc" in d["reason"].lower() for d, _ in pairs if d["risk"] != "VI_PHAM")
+        word = sum("vi phạm" in d["reason"].lower() for d, _ in pairs)
+        print(f"  text: 'thuốc' below VI_PHAM {drug}, 'vi phạm' {word}")
+
+
 def main() -> None:
+    global DRAFTS, RATINGS, PROPOSED
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("command", choices=["serve", "status"])
-    if ap.parse_args().command == "status":
+    ap.add_argument("command", choices=["serve", "status", "brief", "compare"])
+    ap.add_argument("--set", choices=sorted(SETS), default="v1", help="v1: the drafts of 30/11; v2: prompt v2")
+    ap.add_argument("--drafts", type=Path, nargs="+")
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--key", type=Path)
+    ap.add_argument("--ratings", type=Path)
+    args = ap.parse_args()
+    DRAFTS, RATINGS, PROPOSED = SETS[args.set]
+    if args.command == "brief":
+        brief(args.drafts, args.out, args.key)
+        return
+    if args.command == "compare":
+        compare(args.key, args.ratings)
+        return
+    if args.command == "status":
         status()
         return
-    print(f"http://localhost:{PORT}", flush=True)
+    print(f"http://localhost:{PORT} ({args.set}: {DRAFTS})", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
 
 
