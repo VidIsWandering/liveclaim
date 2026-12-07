@@ -51,7 +51,7 @@ def ids_of(tok, prefix: str, text: str, max_len: int, keep_end: bool) -> list[in
     body = tok(text, add_special_tokens=False)["input_ids"]
     room = max_len - 2 - len(pre)
     body = body[-room:] if keep_end else body[:room]
-    return tok.build_inputs_with_special_tokens(pre + body)
+    return [tok.cls_token_id, *pre, *body, tok.sep_token_id]  # <s> ... </s> for the XLM-R vocabulary of e5
 
 
 class Encoder(nn.Module):
