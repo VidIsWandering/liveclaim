@@ -1,9 +1,13 @@
 """Hand labeling of the test set (layers A and B): the owner labels from scratch, with no LLM proposal.
 
 Not used since 29/11/2026: the test set goes through the dev process instead (Claude proposes and audits in
-data/labeling/main/t01–t06, the owner reviews; docs/quyet-dinh.md). Kept for the independent 10% re-label.
+data/labeling/main/t01–t06, the owner reviews; docs/quyet-dinh.md). Kept for the independent re-label of layer A:
+with --relabel it serves the two test windows chosen on 07/12 (data/labeling/main/relabel/relabel.json: a seeded
+random order, the first two of different seller groups), and saves there. That folder matches none of b*, d*, t0*,
+so no training or evaluation reads it; it is compared with the reviewed t01–t06 labels for Cohen's kappa.
 
     uv run python scripts/labeling_test.py serve     # labeling page on http://localhost:28096
+    uv run python scripts/labeling_test.py serve --relabel
     uv run python scripts/labeling_test.py status    # progress, open problems, UNSURE spans
     uv run python scripts/labeling_test.py export    # audited_labels.json once every window passes the checks
 
@@ -34,6 +38,7 @@ from labeling_review import appendix_html, mmss_ms, skip_ranges
 from merge_proposals import EXTRA_SKIP_CODES, PILOT, merge
 
 BATCH = Path("data/labeling/main/test")
+RELABEL = Path("data/labeling/main/relabel")
 SELECTED = Path("dataset/windows.json")
 AUDIO = Path("data/labeling/audio")
 ARCHIVE = Path("/mnt/d/liveclaim/sessions")
@@ -286,7 +291,12 @@ def serve() -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("cmd", choices=["serve", "status", "export"])
+    ap.add_argument("--relabel", action="store_true", help="the re-label windows in data/labeling/main/relabel")
     args = ap.parse_args()
+    if args.relabel:
+        global BATCH, ANNOTATOR
+        BATCH = RELABEL
+        ANNOTATOR = f"Owner, blind re-label of reviewed test windows, no model proposal, guideline {GUIDELINE_VERSION}"
     if args.cmd == "serve":
         serve()
     elif args.cmd == "status":
