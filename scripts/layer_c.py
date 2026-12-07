@@ -6,7 +6,8 @@
     uv run python scripts/layer_c.py audit-brief dev 1    # audit_dev_01.txt: comments the owner reviews, with the proposal
     uv run python scripts/layer_c.py audit-check dev 1    # validate audit_dev_01.jsonl
     uv run python scripts/layer_c.py serve            # labeling and review page on http://localhost:28098
-    uv run python scripts/layer_c.py serve --relabel  # the blind 10% re-label of test (docs/02-du-lieu.md §5.8 step 5)
+    uv run python scripts/layer_c.py --relabel brief test 1   # the 10% re-label of test (docs/02-du-lieu.md §5.8
+    uv run python scripts/layer_c.py --relabel serve          # step 5); every command takes --relabel
     uv run python scripts/layer_c.py status
 
 `sample` first collapses repeats: a comment with the same text (case, spaces and punctuation aside) within 2 minutes
@@ -26,9 +27,10 @@ is wrong, and the other train proposals stay as silver labels until the measured
 owner will see (dev and the train sample, decided 24/11/2026): the page then shows Claude's label, with Haiku's beside
 it where they differ. The sample's error rate is still Haiku's, since the owner's label is compared to Haiku's.
 
-With --relabel the page shows a fixed 10% of test comments (drawn by a hash of the id, like the train sample) with no
-proposal, audit or earlier label, and saves to relabel/labels.jsonl, a file no training or evaluation reads;
-scripts/agreement.py compares it with the reviewed labels.
+With --relabel every command works on a fixed 10% of test comments (drawn by a hash of the id, like the train sample)
+in relabel/, and the labeling process runs again there from the start (decided 07/12/2026): a new Sonnet proposal, a
+new Opus audit and the owner's review, none of them shown the earlier labels. Nothing outside relabel/ is read for
+proposals, audits or saved labels, and no training or evaluation reads relabel/; scripts/agreement.py compares the two.
 """
 
 import argparse
@@ -68,7 +70,11 @@ AUDIT_SIZE = 135
 PROPOSER = {"train": "Haiku", "dev": "Haiku", "test": "Sonnet"}
 RELABEL = WORK / "relabel"
 RELABEL_SHARE = 0.1
-BLIND = False  # serve --relabel
+REDO = False  # --relabel: work in RELABEL on the re-label sample only
+
+
+def base() -> Path:
+    return RELABEL if REDO else WORK
 
 
 def mmss(ms: int) -> str:
@@ -168,7 +174,11 @@ def sample(extra: dict[str, int]) -> None:
 
 
 def load_items() -> list[dict]:
-    return [json.loads(line) for line in ITEMS.open(encoding="utf-8")]
+    items = [json.loads(line) for line in ITEMS.open(encoding="utf-8")]
+    if REDO:
+        keep = relabel_sample(items)
+        items = [r for r in items if r["id"] in keep]
+    return items
 
 
 def train_sample(items: list[dict]) -> set[str]:
@@ -210,7 +220,7 @@ def runs(fold: str) -> list[list[dict]]:
     items = [r for r in load_items() if r["split"] == fold]
     by_id = {r["id"]: r for r in items}
     out = []
-    for path in sorted(WORK.glob(f"{fold}_[0-9][0-9].txt")):
+    for path in sorted(base().glob(f"{fold}_[0-9][0-9].txt")):
         ids = re.findall(r"^\[([^\]]+)\] ", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
         out.append([by_id[i] for i in ids if i in by_id])
     briefed = {r["id"] for run in out for r in run}
@@ -280,7 +290,8 @@ def segments() -> dict[str, list]:
 def brief(fold: str, n: int) -> Path:
     """The text a proposal run reads: per session the catalog, then each comment with what the seller just said."""
     items = runs(fold)[n - 1]
-    out = WORK / f"{fold}_{n:02d}.txt"
+    out = base() / f"{fold}_{n:02d}.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(items), encoding="utf-8")
     print(f"{out}: {len(items)} comments from {len({r['session_id'] for r in items})} sessions "
           f"(run {n} of {len(runs(fold))})")
@@ -294,7 +305,7 @@ def audit_runs(fold: str) -> list[list[dict]]:
     items = load_items()
     by_id = {r["id"]: r for r in items}
     fixed = [[by_id[i] for i in re.findall(r"^\[([^\]]+)\] ", b.read_text(encoding="utf-8"), flags=re.MULTILINE)
-              if i in by_id] for b in sorted(WORK.glob(f"audit_{fold}_[0-9][0-9].txt"))]
+              if i in by_id] for b in sorted(base().glob(f"audit_{fold}_[0-9][0-9].txt"))]
     briefed = {r["id"] for run in fixed for r in run}
     keep = train_audit_scope(items, proposals()) if fold == "train" else {r["id"] for r in items if r["split"] == fold}
     chosen = [r for r in items if r["id"] in keep and r["id"] not in briefed]
@@ -312,9 +323,9 @@ def audit_runs(fold: str) -> list[list[dict]]:
 
 def audit_brief(fold: str, n: int) -> Path:
     """The text an audit run reads: the proposal brief of these comments, each with the proposed label."""
-    stale = WORK / f"audit_{fold}_{n:02d}.txt"
-    if n == 1 and stale.exists() and not (WORK / f"audit_{fold}_01.jsonl").exists():
-        for old in WORK.glob(f"audit_{fold}_[0-9][0-9].txt"):  # no run has used them: cut the runs again
+    stale = base() / f"audit_{fold}_{n:02d}.txt"
+    if n == 1 and stale.exists() and not (base() / f"audit_{fold}_01.jsonl").exists():
+        for old in base().glob(f"audit_{fold}_[0-9][0-9].txt"):  # no run has used them: cut the runs again
             old.unlink()
     items, props = audit_runs(fold)[n - 1], proposals()
 
@@ -322,7 +333,7 @@ def audit_brief(fold: str, n: int) -> Path:
         p = props[r["id"]]
         return (f"\n  ĐỀ XUẤT: {p['intent']} · {p['product']}" + (" · chưa chắc" if p.get("unsure") else "")
                 + (f" · {p['why']}" if p.get("why") else ""))
-    out = WORK / f"audit_{fold}_{n:02d}.txt"
+    out = base() / f"audit_{fold}_{n:02d}.txt"
     out.write_text(render(items, proposed), encoding="utf-8")
     print(f"{out}: {len(items)} comments from {len({r['session_id'] for r in items})} sessions "
           f"(run {n} of {len(audit_runs(fold))})")
@@ -353,7 +364,7 @@ def render(items: list[dict], note=lambda r: "") -> str:
 def check(fold: str, n: int, audit: bool = False) -> bool:
     items = {r["id"]: r for r in (audit_runs(fold) if audit else runs(fold))[n - 1]}
     codes = {sid: {p["code"] for p in catalog(sid)["products"]} for sid in {r["session_id"] for r in items.values()}}
-    path = WORK / (f"audit_{fold}_{n:02d}.jsonl" if audit else f"proposals_{fold}_{n:02d}.jsonl")
+    path = base() / (f"audit_{fold}_{n:02d}.jsonl" if audit else f"proposals_{fold}_{n:02d}.jsonl")
     seen, problems = set(), []
     for i, line in enumerate(path.open(encoding="utf-8") if path.exists() else [], start=1):
         try:
@@ -387,7 +398,7 @@ def dropped() -> set[str]:
 
 def proposals() -> dict[str, dict]:
     out = {}
-    for path in sorted(WORK.glob("proposals_*.jsonl")):
+    for path in sorted(base().glob("proposals_*.jsonl")):
         for line in path.open(encoding="utf-8"):
             p = json.loads(line)
             out[p["id"]] = p
@@ -396,7 +407,7 @@ def proposals() -> dict[str, dict]:
 
 def audits() -> dict[str, dict]:
     out = {}
-    for path in sorted(WORK.glob("audit_*.jsonl")):
+    for path in sorted(base().glob("audit_*.jsonl")):
         for line in path.open(encoding="utf-8"):
             a = json.loads(line)
             out[a["id"]] = a
@@ -432,7 +443,7 @@ def training_rows() -> list[dict]:
 
 
 def labels_path() -> Path:
-    return RELABEL / "labels.jsonl" if BLIND else LABELS
+    return RELABEL / "labels.jsonl" if REDO else LABELS
 
 
 def saved(path: Path | None = None) -> dict[str, dict]:
@@ -447,9 +458,6 @@ def saved(path: Path | None = None) -> dict[str, dict]:
 def page_data() -> dict:
     items, props, done, segs, checked = load_items(), proposals(), saved(), segments(), audits()
     sample = train_sample(items)
-    if BLIND:  # nothing the first labeling left: no proposal, no audit, no earlier label
-        keep = relabel_sample(items)
-        items, props, checked, sample = [r for r in items if r["id"] in keep], {}, {}, set()
     sessions = {}
     for r in items:
         if r["session_id"] not in sessions:
@@ -471,7 +479,7 @@ def page_data() -> dict:
                                         "by": PROPOSER[r["split"]]},
                      "audit": (a := checked.get(r["id"])) and {k2: a.get(k2) for k2 in ("intent", "product", "unsure", "why")},
                      "sample": r["id"] in sample, "saved": done.get(r["id"])})
-    return {"intents": INTENTS, "rows": rows, "blind": BLIND,
+    return {"intents": INTENTS, "rows": rows, "blind": REDO,
             "sessions": {k: {"split": v["split"], "group": v["group"], "products": v["products"]}
                          for k, v in sessions.items()}}
 
@@ -499,8 +507,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         line = {"id": row["id"], "intent": row["intent"], "product": row.get("product") or "NONE",
                 "note": row.get("note") or "", "saved_at": int(time.time())}
-        if BLIND:
-            line["by"] = "owner, blind re-label, guideline v18"
+        if REDO:
+            line["by"] = "owner, review of the re-label, guideline v18"
         path = labels_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as f:
@@ -512,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve() -> None:
-    print(f"http://localhost:{PORT}" + (f" (blind re-label, saves to {labels_path()})" if BLIND else ""), flush=True)
+    print(f"http://localhost:{PORT}" + (f" (re-label, saves to {labels_path()})" if REDO else ""), flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
 
 
@@ -556,6 +564,7 @@ def status() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--relabel", action="store_true", help="work on the 10%% re-label of test, in relabel/")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("sample")
     p.add_argument("--extra", nargs="*", default=[], help="split=count from outside the labeled windows")
@@ -563,9 +572,13 @@ def main() -> None:
         p = sub.add_parser(name)
         p.add_argument("fold", choices=("train", "dev", "test"))
         p.add_argument("n", type=int)
-    sub.add_parser("serve").add_argument("--relabel", action="store_true", help="the blind 10%% re-label of test")
+    sub.add_parser("serve")
     sub.add_parser("status")
     args = ap.parse_args()
+    global REDO
+    REDO = args.relabel
+    if REDO and args.cmd == "sample":
+        raise SystemExit("sample rebuilds items.jsonl; run it without --relabel")
     if args.cmd == "sample":
         sample({k: int(v) for k, v in (e.split("=") for e in args.extra)})
     elif args.cmd == "brief":
@@ -577,8 +590,6 @@ def main() -> None:
     elif args.cmd == "audit-check":
         raise SystemExit(0 if check(args.fold, args.n, audit=True) else 1)
     elif args.cmd == "serve":
-        global BLIND
-        BLIND = args.relabel
         serve()
     else:
         status()

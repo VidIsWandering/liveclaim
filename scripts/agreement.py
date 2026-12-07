@@ -1,19 +1,19 @@
-"""Intra-annotator agreement (docs/02-du-lieu.md §5.8 step 5): the owner's blind re-label against the reviewed labels.
+"""Re-label agreement (docs/02-du-lieu.md §5.8 step 5): the 10% of test labeled again, against the reviewed labels.
 
-    uv run python scripts/agreement.py a    # layers A and B on the two re-labeled test windows
-    uv run python scripts/agreement.py c    # layer C on the fixed 10% of test comments
+    uv run python scripts/agreement.py a    # layers A and B on the two re-labeled test windows (data/labeling/main/r01)
+    uv run python scripts/agreement.py c    # layer C on the fixed 10% of test comments (data/labeling/layer_c/relabel)
 
-The reviewed labels came from Claude's proposal, Claude Opus's audit and the owner's review; the re-label was made on
-pages that show no proposal and no earlier label (scripts/labeling_test.py serve --relabel, scripts/layer_c.py serve
---relabel). The numbers therefore measure how far the reviewed labels sit from what the owner labels alone: one
-person's consistency plus the pull of the proposal, not agreement between two annotators.
+Both labelings came from the same process run from the start (decided 07/12/2026): Claude Sonnet's proposal, Claude
+Opus's audit and the owner's review, the second run in new sessions shown no earlier label. The numbers measure how
+reproducible that process is; both runs share Claude's reading of the guideline, so they are not agreement between
+two independent annotators.
 
 Cohen's kappa comes with a 95% bootstrap interval (2000 resamples of the compared items, seed 0). Layer A is compared
 three ways: per utterance (no claim, or the highest risk level of its claims), span-F1 as T2 is scored (strict:
 same words and aspect; partial: same aspect, overlap at least half of the longer span), and on spans that overlap
 whatever their aspect, the aspect, risk and product of each pair. Layer B is the share of window time where both
 segment lists name the same product. Products that differ only in size count as the same (guideline v15 §2.5).
-While a re-label is unfinished the numbers cover what is saved and say so.
+Before the owner has reviewed a re-label the numbers are provisional and say so.
 """
 
 import argparse
@@ -26,9 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import layer_c
-from labeling_test import RELABEL as RELABEL_A
 from labeling_test import catalog_entries
-from merge_proposals import merge
 
 from liveclaim.dataset.catalog import same_product, size_variants
 from liveclaim.dataset.claims import DROPPED_SKIPS, load_eval, locate, skip_map
@@ -36,6 +34,7 @@ from liveclaim.text import normalize, word_span
 
 RISKS = ("KHONG_RUI_RO", "CAN_CAN_CU", "VI_PHAM")
 WINDOW_S = 600
+REDO_A = Path("data/labeling/main/r01")
 
 
 def kappa(a: list, b: list) -> float:
@@ -113,24 +112,23 @@ def timeline(segments: list) -> list[str]:
 
 
 def layer_a() -> None:
-    windows = json.loads((RELABEL_A / "windows.json").read_text(encoding="utf-8"))
-    again, problems = merge(RELABEL_A, "blind re-label", prefix="hand", by="owner")
+    windows = json.loads((REDO_A / "windows.json").read_text(encoding="utf-8"))
+    if not (REDO_A / "audited_labels.json").exists():
+        print(f"{REDO_A} has no audited labels yet")
+        return
+    again = json.loads((REDO_A / "audited_labels.json").read_text(encoding="utf-8"))
+    if not (REDO_A / "review_user.txt").exists():
+        print(f"provisional: the owner has not reviewed {REDO_A} yet")
     reviewed = {w["window_id"]: lab for w, lab in load_eval("test")[0]}
     utt_a, utt_b, asp_a, asp_b, risk_a, risk_b, prod = [], [], [], [], [], [], []
     strict = partial = n_a = n_b = 0
     covered = same_time = 0
     for w in windows:
-        new = again["windows"].get(str(w["window"]))
-        decided = {r["u"] for r in map(json.loads, (RELABEL_A / f"hand_w{w['window']}.jsonl").open(encoding="utf-8"))
-                   if isinstance(r.get("u"), int)} if (RELABEL_A / f"hand_w{w['window']}.jsonl").exists() else set()
-        print(f"W{w['window']} {w['window_id']}: {len(decided)}/{len(w['utterances'])} utterances decided"
-              + ("" if new and new.get("segments") else ", no segments saved"))
-        if not decided:
-            continue
+        new = again["windows"][str(w["window"])]
         old = reviewed[w["window_id"]]
         variants = size_variants([(e["code"], e["name"]) for e in catalog_entries(w["catalog_text"])])
         sa, sb = spans_of(w, old), spans_of(w, new)
-        for i in sorted(set(sa) & set(sb) & decided):
+        for i in sorted(set(sa) & set(sb)):
             ga, gb = sa[i], sb[i]
             utt_a.append(max((s[3] for s in ga), key=RISKS.index, default="NONE"))
             utt_b.append(max((s[3] for s in gb), key=RISKS.index, default="NONE"))
@@ -150,12 +148,10 @@ def layer_a() -> None:
                     risk_a.append(m[3])
                     risk_b.append(s[3])
                     prod.append(same_product(m[4], s[4], variants))
-        if new and new.get("segments"):
+        if new.get("segments"):
             ta, tb = timeline(old.get("segments")), timeline(new["segments"])
             covered += WINDOW_S
             same_time += sum(same_product(x, y, variants) for x, y in zip(ta, tb, strict=True))
-    if problems:
-        print(f"provisional: {len(problems)} open problems in the re-label, first: {problems[0][:120]}")
     report("utterance (no claim / highest risk)", utt_a, utt_b)
     report("utterance has a claim", [x != "NONE" for x in utt_a], [x != "NONE" for x in utt_b])
     print(f"span-F1 strict {f1(strict, n_a, n_b)}")

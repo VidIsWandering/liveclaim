@@ -1,10 +1,10 @@
 """Hand labeling of the test set (layers A and B): the owner labels from scratch, with no LLM proposal.
 
 Not used since 29/11/2026: the test set goes through the dev process instead (Claude proposes and audits in
-data/labeling/main/t01–t06, the owner reviews; docs/quyet-dinh.md). Kept for the independent re-label of layer A:
-with --relabel it serves the two test windows chosen on 07/12 (data/labeling/main/relabel/relabel.json: a seeded
-random order, the first two of different seller groups), and saves there. That folder matches none of b*, d*, t0*,
-so no training or evaluation reads it; it is compared with the reviewed t01–t06 labels for Cohen's kappa.
+data/labeling/main/t01–t06, the owner reviews; docs/quyet-dinh.md), and so does the 10% re-label (r01, 07/12).
+Kept for a second, independent annotator later: with --relabel it serves the two re-label windows chosen on 07/12
+(data/labeling/main/relabel/relabel.json: a seeded random order, the first two of different seller groups), and
+saves there. That folder matches none of b*, d*, t0*, so no training or evaluation reads it.
 
     uv run python scripts/labeling_test.py serve     # labeling page on http://localhost:28096
     uv run python scripts/labeling_test.py serve --relabel

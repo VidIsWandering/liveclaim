@@ -202,9 +202,9 @@ document.addEventListener("keydown", ev => {
 
 (async () => {
   data = await (await fetch("/data")).json();
-  if (data.blind) {  // the blind re-label: say so, so the page is not taken for the review page
-    $("title").textContent = "Lớp C: gán lại mù 10% test";
-    document.title = "Lớp C: gán lại mù";
+  if (data.blind) {  // the 10% re-label: say so, so the page is not taken for the first review
+    $("title").textContent = "Lớp C: gán lại 10% test";
+    document.title = "Lớp C: gán lại 10%";
   }
   for (const s of ["train", "dev", "test"]) if (data.rows.some(r => r.split === s)) $("split").add(new Option(s, s));
   if (data.rows.some(r => r.split === "dev")) $("split").value = "dev";  // dev first: it is reviewed in full
