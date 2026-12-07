@@ -87,8 +87,8 @@ function progress() {
   document.getElementById("progress").textContent = `${n}/${items.length} đã chấm`;
 }
 async function save(it, card) {
-  const law = card.querySelector(`input[name=law-${it.id}]:checked`)?.value;
-  const evidence = card.querySelector(`input[name=ev-${it.id}]:checked`)?.value;
+  const law = card.querySelector(`input[name^=law-]:checked`)?.value;
+  const evidence = card.querySelector(`input[name^=ev-]:checked`)?.value;
   const note = card.querySelector("input.note").value;
   saved[it.id] = {id: it.id, law: law && +law, evidence: evidence && +evidence, note};
   card.classList.toggle("done", !!(law && evidence));
@@ -114,13 +114,13 @@ async function load() {
       <div class=mut>Điều khoản trích:</div><ul>${(it.cited.length ? it.cited : ["(không có)"]).map(x =>
         `<li>${esc(x.length > 260 ? x.slice(0, 260) + "…" : x)}</li>`).join("")}</ul>
       <div class=reason>${esc(it.reason || "(LLM không trả lời)")}</div>
-      ${scale("law-" + it.id, "Đúng luật", s.law)}${scale("ev-" + it.id, "Bám bằng chứng", s.evidence)}
+      ${scale("law-" + i, "Đúng luật", s.law)}${scale("ev-" + i, "Bám bằng chứng", s.evidence)}
       ${pr.law ? `<div class=claude>Claude Opus chấm trước: Đúng luật <b>${pr.law}</b>, Bám bằng chứng <b>${pr.evidence}</b> — ${esc(pr.note)}</div>` : ""}
       <input class=note placeholder="Ghi chú của bạn (không bắt buộc)" value="${esc(s.note)}">
       <button class=ok>Đồng ý</button>
       <details><summary class=mut>Nhãn đã duyệt</summary>${esc(c.risk)} ${esc((c.rules || []).join(", "))} — ${esc(c.why)}</details>`;
     card.addEventListener("change", () => save(it, card));
-    card.querySelector("button.ok").addEventListener("click", () => save(it, card));
+    card.querySelector("button.ok").addEventListener("click", () => save(it, card));  // copies of a claim share its id
     list.appendChild(card);
   });
   progress();
