@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import collections
 import json
+import re
+import unicodedata
 from dataclasses import dataclass
 
 from liveclaim.legal import RULE_CHUNKS, Chunk
@@ -30,14 +32,49 @@ PREFIX_IDS = [
     "vbhn-88-2025-vpqh:D8:K11", "nd-87-2026-ndcp:D50:K2:a", "luat-122-2025-qh15:D24:K4",
     "vbhn-88-2025-vpqh:D15a:K3:a", "nd-87-2026-ndcp:D51:K3", "vbhn-55-2026-bct:D10:K1",
 ]
+# Prompt v2 (07/12/2026): with v1, reviewed ratings on test (docs/05-danh-gia.md §1c) found the drafts calling claims
+# "misleading as a drug" where that did not fit (36 of 98) and writing "vi phạm", mostly "không vi phạm" (21); CAN_CAN_CU
+# reasons were the weakest. v2 says what each level's reason should point at, names the rule table's sign for the
+# level's rules, and keeps rule codes out of the examples. Chosen against v1 on dev (scripts/t4_eval.py --prompt).
 INSTRUCTIONS = (
     "Bạn hỗ trợ người kiểm duyệt livestream bán mỹ phẩm chăm sóc da tại Việt Nam. Mức rủi ro và căn cứ của mỗi phát ngôn "
-    "đã được xác định trước. Hãy viết một câu tiếng Việt, tối đa 30 từ, nói rõ từ ngữ nào trong lời nói khiến nó rơi vào "
-    "mức đó, theo cách giải thích của các tiền lệ đã duyệt. Bám vào từ ngữ cụ thể của phát ngôn; chỉ nói \"gây hiểu nhầm "
-    "là thuốc\" khi tiền lệ nói vậy. Không nêu mã quy tắc hay số điều khoản, không đổi mức rủi ro, không dùng từ \"vi phạm\" "
-    "mà dùng \"có dấu hiệu\", \"cần căn cứ\". Trả lời bằng JSON đúng schema."
+    "đã được xác định trước. Hãy viết một câu tiếng Việt, tối đa 30 từ, chỉ ra từ ngữ cụ thể trong lời nói khiến nó rơi vào "
+    "mức đó, theo hướng dẫn của mức và cách giải thích của các tiền lệ đã duyệt. Không nêu mã quy tắc hay số điều khoản, "
+    "không đổi mức rủi ro. Không dùng chữ \"vi phạm\" dưới bất kỳ dạng nào, kể cả \"không vi phạm\"; dùng \"có dấu hiệu\", "
+    "\"cần căn cứ\", \"không có rủi ro\". Trả lời bằng JSON đúng schema."
 )
 LEVEL_NAME = {"VI_PHAM": "có dấu hiệu vi phạm", "CAN_CAN_CU": "cần có căn cứ chứng minh", "KHONG_RUI_RO": "không có rủi ro"}
+LEVEL_GUIDE = {
+    "VI_PHAM": "Nêu từ ngữ cho thấy dấu hiệu bên dưới. Chỉ nói \"gây hiểu nhầm là thuốc\" khi lời nói gán công dụng "
+               "chữa, trị, loại bỏ một bệnh hay tình trạng da.",
+    "CAN_CAN_CU": "Nêu từ ngữ khẳng định mà người bán phải có tài liệu chứng minh, và cần chứng minh điều gì. Không nói "
+                  "\"thuốc\" hay \"gây hiểu nhầm là thuốc\".",
+    "KHONG_RUI_RO": "Nêu vì sao lời nói chỉ là mô tả, cảm nhận hay thông tin thông thường, không cần chứng minh thêm.",
+}
+# The sign of each rule, from the rule table (docs/02-du-lieu.md §5.4), without its code; for CAN_CAN_CU, what is to be
+# shown. Only rules whose level is the assessed one are given, so a downgraded violation is not argued as a drug claim.
+SIGNS = {
+    "R01": "gán công dụng điều trị, chữa hay loại bỏ một bệnh, tình trạng da",
+    "R02": "hứa thay đổi cấu trúc da vĩnh viễn, hay chống, làm giảm, đảo ngược lão hóa",
+    "R03": "nêu hiệu quả bằng con số, mốc thời gian, hiệu quả tức thì hay \"hoàn toàn\"; cần số liệu chứng minh",
+    "R04": "tuyệt đối hóa (nhất, số 1, duy nhất) hay so với sản phẩm khác; cần tài liệu hợp pháp chứng minh",
+    "R05": "khẳng định xuất xứ, hàng chính hãng; cần giấy tờ nguồn gốc",
+    "R06a": "nêu chứng nhận, kiểm nghiệm; cần giấy chứng nhận hay phiếu kiểm nghiệm",
+    "R06b": "dùng danh nghĩa, hình ảnh, trang phục của bác sĩ, nhân viên hay cơ sở y tế",
+    "R07": "khẳng định an toàn tuyệt đối, cho mọi làn da hay cho bà bầu, trẻ nhỏ; cần kết quả thử nghiệm",
+    "R08": "so giá với một giá tham chiếu cụ thể hay nói rẻ nhất; cần giá tham chiếu có thật",
+    "R09": "giới hạn thời gian, số lượng của ưu đãi; ưu đãi phải đúng như lời nói",
+    "R10": "cam kết hoàn tiền, bảo hành hay cam kết hiệu quả; cần chính sách thực hiện được",
+    "R11": "người giới thiệu tự nhận chưa dùng hay chưa hiểu rõ sản phẩm",
+    "R12": "công dụng cụ thể vượt chức năng cơ bản của loại sản phẩm; cần khớp công dụng đã công bố",
+}
+RULE_NAME = {
+    "R01": "dấu hiệu điều trị", "R02": "dấu hiệu chống lão hóa, thay đổi cấu trúc da", "R03": "hiệu quả định lượng",
+    "R04": "tuyệt đối hóa, so sánh", "R05": "xuất xứ", "R06a": "chứng nhận, kiểm nghiệm", "R06b": "danh nghĩa y tế",
+    "R07": "an toàn tuyệt đối", "R08": "so giá", "R09": "giới hạn ưu đãi", "R10": "cam kết hoàn tiền, hiệu quả",
+    "R11": "chưa dùng sản phẩm", "R12": "công dụng vượt chức năng cơ bản",
+}
+SIGN_LEVEL = {"R01": "VI_PHAM", "R02": "VI_PHAM", "R06b": "VI_PHAM", "R11": "VI_PHAM"}  # the others: CAN_CAN_CU
 ORDER = {r: i for i, r in enumerate(reversed(RISKS))}
 EXAMPLES = 2
 
@@ -60,13 +97,32 @@ def system_prompt(chunks: dict[str, Chunk]) -> str:
     return f"{INSTRUCTIONS}\n\nCĂN CỨ\n{law_block(chunks)}"
 
 
-def user_prompt(claim: str, aspect: str, product: str | None, risk: str, cited: list[str], near: list[Precedent]) -> str:
-    """The claim, its level and basis, and how reviewed claims of that level were explained."""
+def plain_reason(why: str) -> str:
+    """A reviewed reason without the annotators' shorthand: rule codes become short names; guideline versions and
+    later notes go."""
+    why = why.split("| Chốt sau:")[0]
+    why = re.sub(r"\s*\(\s*(?:theo\s+)?(?:v\d+|HD[\d.]+[^)]*)\s*\)", "", why)
+    why = re.sub(r"\s*(?:theo\s+)?\b(?:HD[\d.]+(?:\s+v\d+)?|guideline\s+v\d+|v\d+)\b", "", why)
+    why = re.sub(r"\b(R\d{2}[ab]?)\b", lambda m: RULE_NAME.get(m.group(1), m.group(1)), why)
+    why = why.replace("dấu hiệu dấu hiệu", "dấu hiệu")
+    return re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s{2,}", " ", why)).strip(" :;,")
+
+
+def signs_of(risk: str, rules: list[str] | tuple[str, ...]) -> list[str]:
+    return [SIGNS[r] for r in rules if r in SIGNS and SIGN_LEVEL.get(r, "CAN_CAN_CU") == risk][:2]
+
+
+def user_prompt(claim: str, aspect: str, product: str | None, risk: str, cited: list[str], near: list[Precedent],
+                rules: list[str] | tuple[str, ...] = ()) -> str:
+    """The claim, its level, what a reason at that level points at, its basis, and how reviewed claims of that level
+    were explained."""
     basis = "\n".join(cited) or "(chưa có căn cứ cụ thể)"
     examples = [p for p in near if p.why and p.risk == risk][:EXAMPLES]
-    shown = "\n".join(f'- "{p.text}": {p.why}' for p in examples) or "(không có)"
+    shown = "\n".join(f'- "{p.text}": {plain_reason(p.why)}' for p in examples) or "(không có)"
+    signs = "\n".join(f"- {s}" for s in signs_of(risk, rules)) or "(không có)"
     return (f"TIỀN LỆ CÙNG MỨC\n{shown}\n\nPHÁT NGÔN\nSản phẩm: {product or 'chưa rõ'}\nKhía cạnh: {aspect}\n\"{claim}\"\n\n"
-            f"MỨC RỦI RO: {LEVEL_NAME[risk]}\n\nCĂN CỨ\n{basis}")
+            f"MỨC RỦI RO: {LEVEL_NAME[risk]}\nHƯỚNG DẪN: {LEVEL_GUIDE[risk]}\nDẤU HIỆU THEO BẢNG QUY TẮC\n{signs}\n\n"
+            f"CĂN CỨ\n{basis}")
 
 
 def schema() -> dict:
@@ -85,6 +141,31 @@ def parse_reply(content: str) -> str:
     reason = json.loads(content)["reason"].strip()
     if not reason:
         raise ValueError("empty reason")
+    return reason
+
+
+def _words(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", unicodedata.normalize("NFC", text).lower()).split())
+
+
+COPIES = [_words(t) for t in (*LEVEL_GUIDE.values(), *SIGNS.values())]
+
+
+def check_reason(reason: str, claim: str, risk: str) -> str:
+    """The LLM's sentence without a stated verdict; ValueError, so the caller keeps the template, when it says nothing
+    of its own. Against the instruction the 4B model still writes "(không) vi phạm" in a quarter of its drafts (dev,
+    08/12/2026); the verdict is the moderator's, so the clause stating it is cut at the comma before it. Only
+    VI_PHAM keeps its level's own name, "có dấu hiệu vi phạm"."""
+    verdict = re.compile(r"(?<!có dấu hiệu )vi phạm" if risk == "VI_PHAM" else r"vi phạm", re.IGNORECASE)
+    found = verdict.search(reason)
+    if found:
+        cut = max(reason.rfind(",", 0, found.start()), reason.rfind(";", 0, found.start()))
+        if cut <= 0:
+            raise ValueError("the reason is a verdict")
+        reason = reason[:cut].rstrip() + "."
+    words = _words(reason)
+    if len(words.split()) < 4 or words in _words(claim) or any(words in c for c in COPIES):
+        raise ValueError("the reason only repeats the claim or the guide")
     return reason
 
 

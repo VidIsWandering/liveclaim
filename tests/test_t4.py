@@ -5,10 +5,13 @@ import pytest
 from liveclaim.legal import load_chunks
 from liveclaim.t4 import (
     PREFIX_IDS,
+    SIGNS,
     Precedent,
     articles_of,
+    check_reason,
     combine,
     parse_reply,
+    plain_reason,
     request_body,
     schema,
     system_prompt,
@@ -40,6 +43,18 @@ def test_prompt_gives_the_level_the_basis_and_reasons_of_the_same_level():
 def test_prompt_without_basis_precedents_or_product():
     text = user_prompt("x", "GIA", None, "CAN_CAN_CU", [], [])
     assert "chưa có căn cứ cụ thể" in text and "chưa rõ" in text and "(không có)" in text
+
+
+def test_signs_only_for_rules_of_the_assessed_level():
+    text = user_prompt("mờ thâm", "CONG_DUNG", "P01", "CAN_CAN_CU", [], [], ["R01", "R12"])
+    assert "vượt chức năng cơ bản" in text and "điều trị" not in text
+    assert "Không nói \"thuốc\"" in text
+    assert "(không có)" in user_prompt("trị mụn", "CONG_DUNG", "P01", "VI_PHAM", [], [], ["R12"]).split("CĂN CỨ")[0]
+
+
+def test_examples_lose_rule_codes_and_guideline_versions():
+    assert plain_reason("Giảm viêm sưng: R01 (v2). | Chốt sau: x") == "Giảm viêm sưng: dấu hiệu điều trị."
+    assert plain_reason("Kiềm dầu là R12 theo HD2.4 v2.") == "Kiềm dầu là công dụng vượt chức năng cơ bản."
 
 
 def test_reply_gives_the_reason():
@@ -84,3 +99,19 @@ def test_body_asks_for_the_cache_and_the_schema():
     body = request_body("s", "u")
     assert body["cache_prompt"] is True and body["temperature"] == 0
     assert body["response_format"]["json_schema"]["schema"] == schema()
+
+
+def test_check_reason_cuts_a_stated_verdict():
+    said = "Lời nói mô tả quà tặng, không gây hiểu nhầm, không vi phạm quy định quảng cáo."
+    assert check_reason(said, "tặng thêm một chai", "KHONG_RUI_RO") == "Lời nói mô tả quà tặng, không gây hiểu nhầm."
+    kept = "Từ ngữ 'trị mụn' có dấu hiệu vi phạm vì gán công dụng điều trị."
+    assert check_reason(kept, "trị mụn luôn", "VI_PHAM") == kept
+    with pytest.raises(ValueError):
+        check_reason("Không vi phạm quy định quảng cáo.", "tặng thêm một chai", "KHONG_RUI_RO")
+
+
+def test_check_reason_rejects_a_copy_of_the_claim_or_the_guide():
+    with pytest.raises(ValueError):
+        check_reason("nốt gươm của mụn", "nốt gươm của mụn", "VI_PHAM")
+    with pytest.raises(ValueError):
+        check_reason(SIGNS["R01"], "gom cồi mụn", "VI_PHAM")

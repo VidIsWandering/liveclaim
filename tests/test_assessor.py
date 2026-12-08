@@ -130,14 +130,14 @@ def test_a_review_writes_moderator_precedents():
 def test_on_demand_the_assessment_waits_for_a_request():
     calls = []
     near = [Precedent("x", "VI_PHAM", ("R01",), 0.8, why="Nói như thuốc.")]
-    assessor = Assessor(FakeEmbed(), FakeStore(near), lambda system, user: calls.append(user) or "câu nháp", CHUNKS,
+    assessor = Assessor(FakeEmbed(), FakeStore(near), lambda system, user: calls.append(user) or "Lời nói gán công dụng trị mụn.", CHUNKS,
                         on_demand=True)
     first = assessor.assess(ALERT)
     assessor.remember(first)
     assert first["source"] == "on_request" and calls == []
     late = first["assessed_ms"] + DRAFT_MAX_AGE_MS + 5000  # opened long after the alert: counts from the request
     out = assessor.on_request({"alert_id": "a", "requested_ms": late - 1000}, now_ms=late)
-    assert out["source"] == "llm" and out["reason"] == "câu nháp" and out["requested_ms"] == late - 1000
+    assert out["source"] == "llm" and out["reason"] == "Lời nói gán công dụng trị mụn." and out["requested_ms"] == late - 1000
     assert len(calls) == 1
 
 
@@ -155,3 +155,11 @@ def test_a_worded_precedent_needs_no_request():
     first = assessor.assess(ALERT)
     assessor.remember(first)
     assert first["source"] == "precedent" and assessor.on_request({"alert_id": "a", "requested_ms": 1}) is None
+
+
+def test_a_draft_that_only_repeats_the_claim_keeps_the_template():
+    near = [Precedent("x", "VI_PHAM", ("R01",), 0.8)]
+    assessor, _ = make(near, lambda system, user: "trị mụn")
+    first = assessor.assess(ALERT)
+    out = assessor.draft(first, now_ms=first["assessed_ms"])
+    assert out["source"] == "template" and out["reason"] == first["reason"]

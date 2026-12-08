@@ -28,20 +28,42 @@ from liveclaim.dataset.claims import SPLIT, load_eval, load_windows, val_channel
 from liveclaim.embed import Embedder
 from liveclaim.legal import RULE_CHUNKS, load_chunks
 from liveclaim.t4 import (
+    EXAMPLES,
+    LEVEL_NAME,
     ORDER,
     RISKS,
     Precedent,
     articles_of,
+    check_reason,
     combine,
+    law_block,
     parse_reply,
     request_body,
     system_prompt,
+    template_reason,
     user_prompt,
     vote,
 )
 from liveclaim.text import words_of
 
 NEIGHBOURS = 7
+# The drafting prompt before 07/12/2026, verbatim, so v2 (liveclaim.t4) can be compared with it on the same claims.
+INSTRUCTIONS_V1 = (
+    "Bạn hỗ trợ người kiểm duyệt livestream bán mỹ phẩm chăm sóc da tại Việt Nam. Mức rủi ro và căn cứ của mỗi phát ngôn "
+    "đã được xác định trước. Hãy viết một câu tiếng Việt, tối đa 30 từ, nói rõ từ ngữ nào trong lời nói khiến nó rơi vào "
+    "mức đó, theo cách giải thích của các tiền lệ đã duyệt. Bám vào từ ngữ cụ thể của phát ngôn; chỉ nói \"gây hiểu nhầm "
+    "là thuốc\" khi tiền lệ nói vậy. Không nêu mã quy tắc hay số điều khoản, không đổi mức rủi ro, không dùng từ \"vi phạm\" "
+    "mà dùng \"có dấu hiệu\", \"cần căn cứ\". Trả lời bằng JSON đúng schema."
+)
+
+
+def user_prompt_v1(claim: str, aspect: str, product: str | None, risk: str, cited: list[str], near: list[Precedent]) -> str:
+    basis = "\n".join(cited) or "(chưa có căn cứ cụ thể)"
+    examples = [p for p in near if p.why and p.risk == risk][:EXAMPLES]
+    shown = "\n".join(f'- "{p.text}": {p.why}' for p in examples) or "(không có)"
+    return (f"TIỀN LỆ CÙNG MỨC\n{shown}\n\nPHÁT NGÔN\nSản phẩm: {product or 'chưa rõ'}\nKhía cạnh: {aspect}\n\"{claim}\"\n\n"
+            f"MỨC RỦI RO: {LEVEL_NAME[risk]}\n\nCĂN CỨ\n{basis}")
+
 
 
 def load_claims(fold: str | None = None) -> tuple[list[dict], list[dict]]:
@@ -97,6 +119,7 @@ def main() -> None:
     ap.add_argument("--url", default="http://localhost:28090")
     ap.add_argument("--per-class", type=int, default=20)
     ap.add_argument("--out", type=Path, default=Path("data/t4/explanations.jsonl"))
+    ap.add_argument("--prompt", choices=("v1", "v2"), default="v2", help="v1: the prompt before 07/12, for comparison")
     args = ap.parse_args()
     fold = "test" if args.test else "dev" if args.dev else None
     held, past = load_claims(fold)
@@ -134,7 +157,7 @@ def main() -> None:
         by_risk[row[0]["risk"]].append(row)
     sample = [row for r in RISKS for row in rng.sample(by_risk[r], min(args.per_class, len(by_risk[r])))]
     chunks = {c.id: c for c in load_chunks()}
-    system = system_prompt(chunks)
+    system = system_prompt(chunks) if args.prompt == "v2" else f"{INSTRUCTIONS_V1}\n\nCĂN CỨ\n{law_block(chunks)}"
     args.out.parent.mkdir(parents=True, exist_ok=True)
     done = set()  # resumable: claims already in the file are skipped, new ones appended
     if args.out.exists():
@@ -147,16 +170,25 @@ def main() -> None:
             voted, rules = vote(near)
             risk = combine(level, voted)
             cited = [f"{chunks[i].citation}: {chunks[i].text}" for i in articles_of(rules)[:3] if i in chunks]
-            body = request_body(system, user_prompt(c["text"], c["aspect"], c["product"], risk, cited, near))
+            user = (user_prompt(c["text"], c["aspect"], c["product"], risk, cited, near, rules) if args.prompt == "v2"
+                    else user_prompt_v1(c["text"], c["aspect"], c["product"], risk, cited, near))
+            body = request_body(system, user)
             started = time.time()
             req = urllib.request.Request(f"{args.url}/v1/chat/completions", data=json.dumps(body).encode(),
                                          headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600) as res:
                 reply = json.load(res)
             seconds.append(time.time() - started)
-            reason = parse_reply(reply["choices"][0]["message"]["content"])
-            f.write(json.dumps({"claim": c, "risk": risk, "cited": cited, "reason": reason, "seconds": round(seconds[-1], 1)},
-                               ensure_ascii=False) + "\n")
+            raw = parse_reply(reply["choices"][0]["message"]["content"])
+            row = {"claim": c, "risk": risk, "cited": cited, "reason": raw, "seconds": round(seconds[-1], 1)}
+            if args.prompt == "v2":  # the assessor's check on the sentence; v1 is kept as it ran
+                try:
+                    row["reason"] = check_reason(raw, c["text"], risk)
+                except ValueError:
+                    row["reason"], row["source"] = template_reason(risk, near), "template"
+                if row["reason"] != raw:
+                    row["raw"] = raw
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
             f.flush()
     if not seconds:
         print("nothing left to explain")

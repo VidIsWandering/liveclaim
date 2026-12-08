@@ -64,8 +64,9 @@ def drafts() -> list[dict]:
     return [{**r, "id": item_id(r)} for r in rows]
 
 
-def ratings(path: Path = RATINGS) -> dict[str, dict]:
-    """The last line of each claim id."""
+def ratings(path: Path | None = None) -> dict[str, dict]:
+    """The last line of each claim id; by default the owner's ratings of the chosen set."""
+    path = path or RATINGS
     if not path.exists():
         return {}
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]

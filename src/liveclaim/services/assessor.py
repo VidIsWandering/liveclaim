@@ -37,6 +37,7 @@ from liveclaim.t4 import (
     EXAMPLES,
     Precedent,
     articles_of,
+    check_reason,
     combine,
     parse_reply,
     request_body,
@@ -102,6 +103,7 @@ class Assessor:
                 # what the draft is written from, so the drafter needs nothing but this message
                 "claim": claim, "aspect": alert.get("aspect"), "product": alert.get("product"),
                 "examples": [{"text": p.text, "why": p.why} for p in near if p.why and p.risk == risk][:EXAMPLES],
+                "rules": list(rules),
                 "emitted_ms": alert.get("emitted_ms"), "assessed_ms": int(time.time() * 1000), "drafted_ms": None}
 
     def remember(self, assessment: dict) -> None:
@@ -133,7 +135,9 @@ class Assessor:
         near = [Precedent(e["text"], risk, (), why=e["why"]) for e in assessment.get("examples", [])]
         try:
             reason = self.llm(self.system, user_prompt(assessment["claim"], assessment.get("aspect") or "",
-                                                       assessment.get("product"), risk, cited, near))
+                                                       assessment.get("product"), risk, cited, near,
+                                                       assessment.get("rules", [])))
+            reason = check_reason(reason, assessment["claim"], risk)
             return {**assessment, "reason": reason, "source": "llm", "drafted_ms": int(time.time() * 1000)}
         except (requests.RequestException, ValueError, KeyError) as e:
             print(f"assessor: no LLM explanation: {e!r}", flush=True)
