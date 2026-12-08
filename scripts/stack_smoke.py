@@ -54,10 +54,12 @@ def ask_draft() -> dict:
     while source == "pending" and time.time() - asked < 300:
         time.sleep(5)
         source = psql(f"SELECT source FROM assessments WHERE alert_id = '{alert}'").strip()
-    return {"draft_alert": alert, "draft_source": source, "draft_seconds": round(time.time() - asked)}
+    reason = psql(f"SELECT reason FROM assessments WHERE alert_id = '{alert}'").strip()
+    return {"draft_alert": alert, "draft_source": source, "draft_reason": reason,
+            "draft_seconds": round(time.time() - asked)}
 
 
-def check(started: int, draft: dict) -> dict:
+def check(started: int, draft: dict, vlm: bool = True) -> dict:
     asks = topic("lc.vision_request", started)
     answers = topic("lc.vision", started)
     seconds = [a["seconds"] for a in answers if a["status"] == "answered" and a["seconds"]]
@@ -84,7 +86,7 @@ def check(started: int, draft: dict) -> dict:
         "pipeline_running": bool(sh("docker", "exec", "liveclaim-spark-master", "pgrep", "-f", "pipeline.py").stdout),
         "dashboard_http": dashboard,
         **draft,
-        "vlm_log_tail": sh("docker", "logs", "--tail", "15", "liveclaim-vlm").stdout.splitlines(),
+        "vlm_log_tail": sh("docker", "logs", "--tail", "15", "liveclaim-vlm").stdout.splitlines() if vlm else [],
     }
 
 
@@ -93,8 +95,11 @@ def main() -> None:
     ap.add_argument("--minutes", type=float, default=12)
     ap.add_argument("--from-min", type=float, default=10)
     ap.add_argument("--label", default=time.strftime("%Y%m%d"))
+    ap.add_argument("--no-vlm", action="store_true", help="the LLM only, as in the demo")
+    ap.add_argument("--sessions", nargs="+", default=SESSIONS, help="staged sessions to replay")
     args = ap.parse_args()
-    subprocess.run([*COMPOSE, "--profile", "llm", "up", "-d", "llm", "vlm"], check=False, capture_output=True,
+    models = ["llm"] if args.no_vlm else ["llm", "vlm"]
+    subprocess.run([*COMPOSE, "--profile", "llm", "up", "-d", *models], check=False, capture_output=True,
                    env={**os.environ, "LLM_THREADS": "3", "LLM_THREADS_BATCH": "3"})
     time.sleep(60)
     reset()
@@ -104,18 +109,18 @@ def main() -> None:
                      stderr=subprocess.DEVNULL, start_new_session=True)
     time.sleep(90)
     started = int(time.time() * 1000)
-    log(f"replaying {len(SESSIONS)} sessions for {args.minutes} min")
-    sh("uv", "run", "--no-sync", "python", "-m", "liveclaim.replay.engine", *[str(ARCHIVE / s) for s in SESSIONS],
+    log(f"replaying {len(args.sessions)} sessions for {args.minutes} min")
+    sh("uv", "run", "--no-sync", "python", "-m", "liveclaim.replay.engine", *[str(ARCHIVE / s) for s in args.sessions],
        "--speed", "1", "--stagger", "1", "--from-min", str(args.from_min), "--minutes", str(args.minutes))
     log("replay done; waiting for the last VLM answers")
     time.sleep(180)
-    result = check(started, ask_draft())
+    result = check(started, ask_draft(), not args.no_vlm)
     path = OUT / f"smoke_{args.label}.json"
     path.write_text(json.dumps(result, ensure_ascii=False, indent=1))
     log(json.dumps({k: v for k, v in result.items() if k != "vlm_log_tail"}, ensure_ascii=False))
     sh("docker", "exec", "liveclaim-spark-master", "pkill", "-f", "pipeline.py")
-    sh(*COMPOSE, "--profile", "llm", "stop", "llm", "vlm")
-    log(f"written {path}; pipeline, llm and vlm stopped")
+    sh(*COMPOSE, "--profile", "llm", "stop", *models)
+    log(f"written {path}; pipeline and {', '.join(models)} stopped")
     sys.exit(0 if result["claims"] > 0 and result["pipeline_running"] else 1)
 
 
