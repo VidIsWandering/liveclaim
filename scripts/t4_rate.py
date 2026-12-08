@@ -225,10 +225,13 @@ def read_drafts(path: Path) -> list[dict]:
 def brief(paths: list[Path], out: Path, key: Path, seed: int = 0) -> None:
     """Drafts of several files under ids that do not tell the files apart, in a seeded random order; the articles'
     text once in a legend. The key maps each id back to its file and claim."""
-    items, legend = [], {}
+    items, legend, seen = [], {}, set()
     for path in paths:
         for row in read_drafts(path):
             rid = hashlib.sha1(f"{path.name}|{row['claim']['text']}".encode()).hexdigest()[:10]
+            if rid in seen:  # the same words drafted twice in one file are rated once
+                continue
+            seen.add(rid)
             items.append((rid, path, row))
             for c in row["cited"]:
                 legend.setdefault(c.split(": ", 1)[0], c.split(": ", 1)[1])
