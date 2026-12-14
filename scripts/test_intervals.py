@@ -54,7 +54,8 @@ def macro(pairs: list[tuple[str, str]], labels: list[str], present_only: bool = 
 
 def t2(resamples: int, rng: random.Random) -> dict:
     from t2_eval import score
-    rows = [json.loads(line) for line in Path("data/derived/t2_eval_test_predictions.jsonl").open(encoding="utf-8")]
+    lines = Path("data/derived/t2_eval_test_predictions.jsonl").read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line]
     point = score(rows)
     keys = {"partial": lambda m: m["partial"]["f1"], "strict": lambda m: m["strict"]["f1"],
             "word_level": lambda m: m["word_level"]["f1"], "risk_on_gold_spans": lambda m: m["risk_on_gold_spans"]["macro_f1"]}
