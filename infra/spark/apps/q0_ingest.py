@@ -8,7 +8,8 @@ batch up to the old highest id as already written (found 08/11: the replays of t
 lost this way, and the query reported 0 input rows because a skipped batch never reads its source). One table means one commit per
 batch: with a table per topic a batch needed six commits and took about 22 s on HDFS. Rows keep
 the raw JSON payload, the common fields, the Kafka coordinates and `ingest_ms`, so ingest latency is
-ingest_ms - emitted_ms. Bronze is not on the alert path, so the trigger is long.
+ingest_ms - emitted_ms. Bronze is not on the alert path, so the trigger is long (Q0_TRIGGER, default
+30 seconds; a longer one means fewer, larger commits that compete less with Q1 and Q23 for the cores).
 
     spark-submit q0_ingest.py run SECONDS     # SECONDS=0: run until stopped
     spark-submit q0_ingest.py stats
@@ -24,6 +25,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
+TRIGGER = os.environ.get("Q0_TRIGGER", "30 seconds")
 TOPICS = ["lc.session", "lc.utterance", "lc.keyframe", "lc.comment", "lc.shopping", "lc.room",
           "lc.transcript", "lc.claim", "lc.verdict", "lc.alert"]
 EVENTS = "hdfs://namenode:8020/liveclaim/lake/bronze/events"
@@ -58,7 +60,7 @@ def start(spark: SparkSession):
             .withColumn("event_date", F.to_date(F.timestamp_millis("emitted_ms"))))
     query: dict = {}
     started = (rows.writeStream.foreachBatch(writer(query)).option("checkpointLocation", CHECKPOINT)
-               .queryName("q0_ingest").trigger(processingTime="30 seconds").start())
+               .queryName("q0_ingest").trigger(processingTime=TRIGGER).start())
     query["id"] = started.id  # the same across restarts from one checkpoint, new when the checkpoint is deleted
     return started
 
