@@ -212,7 +212,9 @@ def main() -> None:
     ap.add_argument("--prompt", choices=list(PROMPTS), default="pin")
     ap.add_argument("--folds", nargs="+", default=["dev", "val", "train"])
     ap.add_argument("--deadline", help="HH:MM; no call starts after it")
+    ap.add_argument("--delay", type=float, default=60.0, help="score: seconds until an answer counts")
     args = ap.parse_args()
+    globals()["DELAY"] = args.delay
     windows = [w for w in load(True, "test" in args.folds) if w["fold"] in args.folds]
     windows.sort(key=lambda w: args.folds.index(w["fold"]))  # the first fold named is asked first
     if args.command == "plan":
