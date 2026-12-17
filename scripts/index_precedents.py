@@ -1,4 +1,4 @@
-"""Load the reviewed claims of the train channels into Qdrant as precedents (docs/03-ai.md, T4).
+"""Load the reviewed claims of the train channels into Qdrant as precedents (docs/models.md, T4).
 
     uv run python scripts/index_precedents.py [--url http://localhost:26333]
 

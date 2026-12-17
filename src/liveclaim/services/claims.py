@@ -1,7 +1,7 @@
-"""T2 as a service, for the Embedded vs Served comparison (docs/05-danh-gia.md §3).
+"""T2 as a service, for the Embedded vs Served comparison (docs/evaluation.md).
 
 The same class and model file as the UDF in Q2: only where it runs changes, so differences in latency, throughput
-and isolation come from the deployment. Texts are extracted one by one, as everywhere (docs/04-he-thong.md §10).
+and isolation come from the deployment. Texts are extracted one by one, as everywhere (docs/architecture.md).
 
     POST /extract {"items": [{"text": ..., "context": [...]}]}
     GET  /health, /metrics

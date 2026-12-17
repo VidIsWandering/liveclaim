@@ -1,6 +1,6 @@
 """Record one live session: every webcast event plus the raw stream, then write a manifest.
 
-Raw-first by design (docs/quyet-dinh.md): the recorder only archives what TikTok sends;
+Raw-first by design: the recorder only archives what TikTok sends;
 audio extraction, VAD and keyframes happen later in post-processing.
 
 Layout of a finished session (all names use the channel code, never the account name)::

@@ -1,4 +1,4 @@
-"""Hand rating of T4's drafted reasons (docs/03-ai.md T4: about 100 reasons, 1-5 on two scales).
+"""Hand rating of T4's drafted reasons (docs/models.md T4: about 100 reasons, 1-5 on two scales).
 
     uv run python scripts/t4_rate.py serve     # rating page on http://localhost:28095
     uv run python scripts/t4_rate.py status    # progress and mean scores by level
@@ -12,12 +12,12 @@ of an item wins, so a rating can be changed. Two scales: whether the reason is r
 claim, the level is argued the right way), and whether it stays with the evidence (what the seller said, nothing
 invented). The reviewed label is behind a fold, for after a first reading.
 
-From 07/12 (the owner's choice, docs/quyet-dinh.md) Claude Opus rates first, in data/t4/ratings_claude.jsonl, with a
+From 07/12 Claude Opus rates first, in data/t4/ratings_claude.jsonl, with a
 short note per claim; the page preselects its scores and the owner agrees ("Đồng ý") or changes them. Only the owner's
 lines in ratings_test.jsonl count as rated; `status` also reports how often the owner kept Claude's scores.
 
 `brief` writes the drafts of one or more files, shuffled under neutral ids, for Claude to rate blind: prompt v2 was
-chosen against v1 that way on dev before it drafted on test (docs/quyet-dinh.md, 07/12). `compare` reads those ratings
+chosen against v1 that way on dev before it drafted on test (07/12). `compare` reads those ratings
 back by file.
 """
 

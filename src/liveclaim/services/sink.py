@@ -1,4 +1,4 @@
-"""Kafka to PostgreSQL for the dashboard (docs/04-he-thong.md §1, principle 5: the fast path).
+"""Kafka to PostgreSQL for the dashboard (docs/architecture.md, principle 5: the fast path).
 
 A plain consumer, not a Spark query: the alert path should not wait for a micro-batch, and the worker
 cores are the scarce resource. Offsets are committed after the rows are written, so a crash replays

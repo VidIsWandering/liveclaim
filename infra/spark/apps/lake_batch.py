@@ -1,4 +1,4 @@
-"""Batch layers of the lake (docs/04-he-thong.md §5): bronze to silver to gold, and upkeep.
+"""Batch layers of the lake (docs/architecture.md): bronze to silver to gold, and upkeep.
 
     spark-submit --master 'local[2]' lake_batch.py silver | gold | maintain
 

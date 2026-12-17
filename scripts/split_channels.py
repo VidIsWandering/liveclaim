@@ -1,4 +1,4 @@
-"""Fix the channel-level train/dev/test split of ViLiveClaim (docs/02-du-lieu.md §6).
+"""Fix the channel-level train/dev/test split of ViLiveClaim (docs/dataset.md).
 
     uv run python scripts/split_channels.py [--archive /mnt/d/liveclaim/sessions] [--out dataset/split.json]
 

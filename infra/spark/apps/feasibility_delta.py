@@ -1,4 +1,4 @@
-"""Week-1 check 7 (docs/06-ke-hoach.md §5): Structured Streaming from Kafka into Delta Lake on HDFS.
+"""Feasibility check: Structured Streaming from Kafka into Delta Lake on HDFS.
 
 Bronze: every event, appended once per micro-batch (Delta idempotent write: txnAppId + txnVersion,
 so a batch replayed after a crash is not written twice). Silver: chat messages, MERGE upsert by

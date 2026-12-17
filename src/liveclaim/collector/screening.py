@@ -5,7 +5,7 @@ actually presenting). When most of that time falls on products whose details are
 session is "undetermined" and does not count; shops that never pop product cards are scored by
 counting the products in their cart. Each finished session gets a ``screening.json``. A channel is skipped by
 ``watch`` once its sessions show too few skincare/bodycare products: below 50% after one
-session, or a mean below 70% (the selection criterion in docs/02-du-lieu.md) after two or more.
+session, or a mean below 70% (the selection criterion in docs/dataset.md) after two or more.
 """
 
 from __future__ import annotations

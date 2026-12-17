@@ -1,4 +1,4 @@
-"""Week-1 check 6 (docs/06-ke-hoach.md §5): one T4 risk-assessment call through a llama.cpp server
+"""Feasibility check: one T4 risk-assessment call through a llama.cpp server
 on this CPU. The prompt quotes real provisions from the legal corpus (about 1,500 tokens); the reply
 is constrained to a JSON schema (about 150 tokens). Measures prompt processing and generation speed,
 one call at a time and with concurrent calls, and checks that cited provisions were in the prompt.

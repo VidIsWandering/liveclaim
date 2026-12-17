@@ -1,4 +1,4 @@
-"""Session product catalogs (layer B, docs/02-du-lieu.md §5.5) built from recorded live-shopping events.
+"""Session product catalogs (layer B, docs/dataset.md) built from recorded live-shopping events.
 
 For each session: the products that appeared (cart, pinned card, hot tags) in order of first
 appearance, coded P01, P02…, with name, shop, TikTok Shop categories and domain class from the

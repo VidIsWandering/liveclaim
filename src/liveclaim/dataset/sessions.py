@@ -1,4 +1,4 @@
-"""Which recorded sessions count as usable data (decisions of 18/10/2026 in docs/quyet-dinh.md).
+"""Which recorded sessions count as usable data (decided 18/10/2026).
 
 A session is usable when it lasts at least 20 minutes, its product-card screening does not put it
 out of domain (share below 50%), and, when the screening could not decide, its channel has not been

@@ -1,4 +1,4 @@
-"""LiveClaim moderator dashboard (docs/04-he-thong.md §8).
+"""LiveClaim moderator dashboard (docs/architecture.md).
 
 Reads the serving tables in PostgreSQL and media from HDFS. The system flags claims for a person to
 decide; it draws no legal conclusion, and the page says so.

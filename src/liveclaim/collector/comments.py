@@ -1,4 +1,4 @@
-"""Which recorded chat events are comments made during the recording (docs/04-he-thong.md §10).
+"""Which recorded chat events are comments made during the recording (docs/architecture.md).
 
 On connecting, and again on reconnecting, TikTok sends recent comments along with new ones. Measured over the archive
 on 24/11/2026: 2.2% of chat events repeat a msgId already received and 2.8% were created before the recording started.

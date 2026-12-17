@@ -1,4 +1,4 @@
-"""LiveClaim orchestration (docs/04-he-thong.md §7).
+"""LiveClaim orchestration (docs/architecture.md).
 
 lake_refresh     bronze to silver to gold, hourly
 lake_maintenance compaction and cleanup of the Delta tables, daily

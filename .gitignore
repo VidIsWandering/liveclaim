@@ -30,5 +30,3 @@ __pycache__/
 # generated per user by scripts/kaggle_asr.py
 kaggle/*/kernel-metadata.json
 
-# report build outputs (docx, rendered figures); the deliverable lives on D:
-report/bao-cao/build/

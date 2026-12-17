@@ -1,4 +1,4 @@
-# Failure-test topology (docs/05-danh-gia.md §4): three Kafka brokers with replication 3 and two Spark workers,
+# Failure-test topology (docs/evaluation.md): three Kafka brokers with replication 3 and two Spark workers,
 # so one of each can die while the pipeline keeps going. Used on top of the main file:
 #   docker compose -f infra/docker-compose.yml -f infra/docker-compose.cluster.yml --profile core ... up -d
 # The brokers keep their data in their own volumes, apart from the single-broker development cluster.

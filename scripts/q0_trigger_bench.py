@@ -1,4 +1,4 @@
-"""Bronze writes against alert latency (docs/05-danh-gia.md §2): the same protocol run as scripts/benchmark_protocol.py
+"""Bronze writes against alert latency (docs/evaluation.md): the same protocol run as scripts/benchmark_protocol.py
 at one N, with Q0's trigger changed or Q0 left out, so the cost of bronze writes is measured on purpose.
 
     uv run python scripts/q0_trigger_bench.py --deadline 06:00 --streams 16 --variants q0_120s noq0

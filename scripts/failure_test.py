@@ -1,4 +1,4 @@
-"""Failure scenarios (docs/05-danh-gia.md §4): no claim lost, none duplicated, and how long recovery takes.
+"""Failure scenarios (docs/evaluation.md): no claim lost, none duplicated, and how long recovery takes.
 
     docker compose -f infra/docker-compose.yml -f infra/docker-compose.cluster.yml ... up -d   # three brokers, two workers
     uv run python scripts/failure_test.py --scenarios baseline broker worker asr driver

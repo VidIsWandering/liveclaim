@@ -3,7 +3,7 @@ paths). Per session: one 16 kHz FLAC clip per VAD utterance, the keyframes, and 
 under /liveclaim/raw/<session_id>/ — the paths `liveclaim.replay.timeline` puts in its messages.
 
 The upload runs in a throwaway Hadoop client container on the stack's network, because HDFS
-clients must reach the DataNode by its container hostname (docs/04-he-thong.md §10).
+clients must reach the DataNode by its container hostname (docs/architecture.md).
 
     uv run python -m liveclaim.replay.stage /mnt/d/liveclaim/sessions/CH40_... [...]
 """

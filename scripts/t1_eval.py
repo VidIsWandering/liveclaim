@@ -1,4 +1,4 @@
-"""T1 on layer D (docs/03-ai.md T1): WER, CER and name recall of PhoWhisper-large and Zipformer configurations
+"""T1 on layer D (docs/models.md T1): WER, CER and name recall of PhoWhisper-large and Zipformer configurations
 against the hand-corrected transcripts.
 
 Reference (guideline §4): the last saved line of each sampled utterance in data/labeling/layer_d/corrections.jsonl;

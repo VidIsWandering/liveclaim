@@ -1,4 +1,4 @@
-"""The precedent store in Qdrant (docs/03-ai.md, T4): reviewed claims that later claims are compared against.
+"""The precedent store in Qdrant (docs/models.md, T4): reviewed claims that later claims are compared against.
 
 A point is keyed by its text, so writing the same claim again replaces it: a moderator's decision overrides what
 the LLM said about that claim. Sources are `label` (the reviewed dataset), `llm` and `moderator`.

@@ -1,4 +1,4 @@
-"""Choose the 10-minute labeling windows of the main round (docs/02-du-lieu.md §5.1, guideline v2 §5).
+"""Choose the 10-minute labeling windows of the main round (docs/dataset.md, guideline v2 §5).
 
     uv run python scripts/select_windows.py [--split dataset/split.json] [--out dataset/windows.json]
 

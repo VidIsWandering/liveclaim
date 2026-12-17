@@ -1,7 +1,7 @@
-"""Retrieval for T4 against gold articles (docs/05-danh-gia.md): Recall@5, MRR@10.
+"""Retrieval for T4 against gold articles (docs/evaluation.md): Recall@5, MRR@10.
 
 A span's gold articles come from its reviewed rules through RULE_CHUNKS, so no extra labeling is needed;
-the task is a proxy for the 300 hand-checked pairs of docs/03-ai.md. Queries are the claims of the channels
+the task is a proxy for the 300 hand-checked pairs of docs/models.md. Queries are the claims of the channels
 held out of training; precedents are the reviewed claims of the other train channels, so a query never finds
 itself. Two routes: claim to law text, and claim to similar precedents, whose rules give the articles.
 

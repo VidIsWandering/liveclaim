@@ -2,7 +2,7 @@
 
     uv run python -m liveclaim.collector.report data/staging [more dirs or session dirs...]
 
-The skincare share is what channel selection needs (most products in scope, docs/02-du-lieu.md).
+The skincare share is what channel selection needs (most products in scope, docs/dataset.md).
 """
 
 from __future__ import annotations

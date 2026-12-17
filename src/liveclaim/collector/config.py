@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 @dataclass(frozen=True)
 class CollectorConfig:
     staging_dir: Path  # sessions being recorded / awaiting post-processing (fast WSL disk)
-    archive_dir: Path  # finished sessions (D: drive, see docs/04-he-thong.md)
+    archive_dir: Path  # finished sessions (D: drive, see docs/architecture.md)
     channels_dir: Path  # private channel lists and code registry
     catalog_path: Path  # public product details cache (name, shop, TikTok Shop category)
     anon_salt: str

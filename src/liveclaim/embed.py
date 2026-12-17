@@ -1,7 +1,7 @@
-"""Claim embeddings for the precedent store (docs/03-ai.md, T4): multilingual-e5-small on ONNX, CPU, no torch.
+"""Claim embeddings for the precedent store (docs/models.md, T4): multilingual-e5-small on ONNX, CPU, no torch.
 
 Chosen on 07/11/2026 over Vietnamese_Embedding: the same rule accuracy (0.84) at a fifth of the size and a tenth
-of the encoding time. One text per call, like T1 and T2 (docs/04-he-thong.md §10). E5 wants a role prefix.
+of the encoding time. One text per call, like T1 and T2 (docs/architecture.md). E5 wants a role prefix.
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@
     uv run python scripts/t3_vlm.py [--n 60]
 
 The tracker (pin + HMM, online) is unsure on about 14% of utterances (top belief below 0.6), nearly all without a
-pinned card, and wrong on 80% of them (docs/03-ai.md T3). For a sample of those, Qwen3-VL gets the keyframe at
+pinned card, and wrong on 80% of them (docs/models.md T3). For a sample of those, Qwen3-VL gets the keyframe at
 the end of the utterance at full size (the package text is what tells products apart), what the seller said in the
 last three utterances, and the catalog, and answers a code or NONE. A gold product outside the catalog (X) counts
 as right when the answer is NONE. Answers are cached in data/derived/t3_vlm.jsonl, so a rerun only adds new ones.

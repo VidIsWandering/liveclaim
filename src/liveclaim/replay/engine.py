@@ -1,5 +1,5 @@
-"""Replay recorded sessions into Kafka at their original pace, N sessions at once (docs/04-he-thong.md
-§1, principle 3: live and replay produce the same messages). Media must be staged first
+"""Replay recorded sessions into Kafka at their original pace, N sessions at once (docs/architecture.md
+principle 3: live and replay produce the same messages). Media must be staged first
 (`liveclaim.replay.stage`).
 
     uv run python -m liveclaim.replay.engine /mnt/d/liveclaim/sessions/CH40_... [...] \
@@ -23,11 +23,11 @@ from confluent_kafka.admin import AdminClient, NewTopic
 
 from liveclaim.replay.timeline import DERIVED_TOPICS, TOPICS, Message, build_timeline
 
-PARTITIONS = 16  # up to 16 concurrent replayed sessions (docs/00-tong-quan.md)
+PARTITIONS = 16  # up to 16 concurrent replayed sessions (README.md)
 
 
 def ensure_topics(bootstrap: str, partitions: int = PARTITIONS) -> None:
-    """Every topic, replicated on up to three brokers (docs/04-he-thong.md §10: the factor follows the cluster)."""
+    """Every topic, replicated on up to three brokers (docs/architecture.md: the factor follows the cluster)."""
     admin = AdminClient({"bootstrap.servers": bootstrap})
     meta = admin.list_topics(timeout=10)
     replicas = min(3, len(meta.brokers))

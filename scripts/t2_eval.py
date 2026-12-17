@@ -1,4 +1,4 @@
-"""T2 on labeled windows with the deployed ONNX int8 model, on this machine (docs/05-danh-gia.md).
+"""T2 on labeled windows with the deployed ONNX int8 model, on this machine (docs/evaluation.md).
 
     uv run python scripts/t2_eval.py --set dev     # dev batches d01-d06; provisional while any is unreviewed
     uv run python scripts/t2_eval.py --set val     # the held-out train channels the Kaggle kernel picks epochs on

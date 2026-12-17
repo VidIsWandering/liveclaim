@@ -1,4 +1,4 @@
-"""SigLIP2 image and text embeddings on CPU (ONNX), for the image signal of T3 (docs/03-ai.md).
+"""SigLIP2 image and text embeddings on CPU (ONNX), for the image signal of T3 (docs/models.md).
 
 The catalog holds product names but no product photos (TikTok's live-shopping events carry none), so a keyframe
 can be compared with the names (zero-shot), or with frames seen earlier while that product's card was pinned.

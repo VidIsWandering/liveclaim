@@ -1,4 +1,4 @@
--- Serving tables of the dashboard (docs/04-he-thong.md §5). Delta Lake keeps the full history.
+-- Serving tables of the dashboard (docs/architecture.md). Delta Lake keeps the full history.
 CREATE DATABASE airflow;
 
 CREATE TABLE sessions (

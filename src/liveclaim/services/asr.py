@@ -1,4 +1,4 @@
-"""T1 ASR service (docs/04-he-thong.md §6): FastAPI over one sherpa-onnx Zipformer recognizer.
+"""T1 ASR service (docs/architecture.md): FastAPI over one sherpa-onnx Zipformer recognizer.
 
     POST /transcribe  {"items": [{"utterance_id": ..., "session_id": ..., "audio_path": "hdfs://..."}]}
     GET  /health, /metrics
@@ -12,7 +12,7 @@ instead of failing the batch.
 A request carries a batch but each stream is decoded on its own. Measured on 07/11/2026: decoding in a batch of
 16 is slower (real-time factor 0.048 against 0.027, padding to the longest clip), no more accurate, and changes
 the text of 32 utterances out of 48, because int8 activations are scaled per batch. Replayed audio must give the
-same text, or claims would get new ids (docs/04-he-thong.md §1, principle 4).
+same text, or claims would get new ids (docs/architecture.md, principle 4).
 
 Streams are decoded concurrently on a bounded pool of ASR_WORKERS threads, one ONNX thread each: the recognizer
 is safe to share (64 utterances, identical text) and four at once ran 40 times faster than real time against 18

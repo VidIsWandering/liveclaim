@@ -1,4 +1,4 @@
-"""Kaggle kernel: T3 speech-product matcher (docs/03-ai.md T3, 07/12).
+"""Kaggle kernel: T3 speech-product matcher (docs/models.md T3, 07/12).
 
 A bi-encoder scores the seller's last utterances against the names of the window's catalog, so the tracker can see
 when the pinned card is not the product being talked about. Trained with a softmax over the window's named products

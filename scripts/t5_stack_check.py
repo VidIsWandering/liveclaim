@@ -9,7 +9,7 @@ cards only; that is enough here, because what is checked is the classifier, not 
 lc.signal is then compared with `shared_classifier(models/t5)` run offline on the same masked text, and with the
 rules alone (`intent_of`), to show which of the two produced it. The result goes to data/benchmark/t5_stack_<label>.json.
 Whatever happens, the pipeline is stopped and the core containers are stopped at the end, within a hard time limit,
-so nothing heavy is left running unattended (docs/04-he-thong.md §9).
+so nothing heavy is left running unattended (docs/architecture.md).
 """
 
 import argparse

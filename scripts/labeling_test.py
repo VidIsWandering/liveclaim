@@ -1,7 +1,7 @@
 """Hand labeling of the test set (layers A and B): the owner labels from scratch, with no LLM proposal.
 
 Not used since 29/11/2026: the test set goes through the dev process instead (Claude proposes and audits in
-data/labeling/main/t01–t06, the owner reviews; docs/quyet-dinh.md), and so does the 10% re-label (r01, 07/12).
+data/labeling/main/t01–t06, the owner reviews), and so does the 10% re-label (r01, 07/12).
 Kept for a second, independent annotator later: with --relabel it serves the two re-label windows chosen on 07/12
 (data/labeling/main/relabel/relabel.json: a seeded random order, the first two of different seller groups), and
 saves there. That folder matches none of b*, d*, t0*, so no training or evaluation reads it.
@@ -13,7 +13,7 @@ saves there. That folder matches none of b*, d*, t0*, so no training or evaluati
 
 The 12 test windows (927 utterances) live in data/labeling/main/test/, built by
 `scripts/labeling.py batch --split test --count 12` (the w<k>.txt briefs are deleted: they are what a
-proposer reads, and no model labels the test set, docs/quyet-dinh.md 17/10/2026). The folder name does
+proposer reads, and no model labels the test set, decided 17/10/2026). The folder name does
 not match b* or d*, so `liveclaim.dataset.claims.load_windows` never trains or tunes on it.
 
 The page shows PhoWhisper text, audio, the keyframe at the playback time, the session catalog and a draft
@@ -48,7 +48,7 @@ WINDOW_MS = 600_000
 SHORT_MS = 30_000  # a return to another product shorter than this is not its own segment (HD1.2)
 GUIDELINE_VERSION = "v18"
 ANNOTATOR = f"Owner, hand-labeled with no model proposal, guideline {GUIDELINE_VERSION}"
-# Short reminders of each rule's cue (docs/02-du-lieu.md §5.4) and its default level.
+# Short reminders of each rule's cue (docs/dataset.md) and its default level.
 RULES = {
     "R01": ("chữa, trị, hết, loại bỏ bệnh hay tình trạng da", "VI_PHAM"),
     "R02": ("thay đổi cấu trúc, vĩnh viễn, chống lão hóa, nếp nhăn", "VI_PHAM"),

@@ -1,4 +1,4 @@
-"""T4 as a service (docs/03-ai.md): reads alerts, writes assessments with a level, citations and an explanation.
+"""T4 as a service (docs/models.md): reads alerts, writes assessments with a level, citations and an explanation.
 
 A Kafka consumer rather than a call from Spark: an LLM call takes tens of seconds on this CPU and would hold a whole
 micro-batch. The alert reaches the dashboard at once, its assessment follows, and Kafka is the queue.
@@ -11,7 +11,7 @@ assessment goes out as `on_request`), or for every alert (DRAFT_MODE=all: `pendi
 lc.assessment drafts each). Either way the assessment is sent again with the sentence. Drafting every alert tied the
 LLM's load to the number of streams and raised claim p95 at 16 streams from 14.8 to 27.3 s; on demand ties it to the
 number of moderators, at the cost of a wait of tens of seconds for the sentence after asking. The legal basis therefore never waits on the LLM, which on this laptop took 3-4 cores and tripled claim latency
-when it sat in the alert path (docs/05-danh-gia.md §3). The 4B model's sentences are weak (it calls plain claims
+when it sat in the alert path (docs/evaluation.md). The 4B model's sentences are weak (it calls plain claims
 "like a medicine"), so the moderator sees the reviewed reason of the closest same-level claim first and the sentence
 as an unreviewed draft. Only people create precedents: a decision on lc.review enters the store, and the machine's
 own output does not, so an unreviewed call cannot become a standard.

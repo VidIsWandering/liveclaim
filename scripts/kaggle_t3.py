@@ -1,4 +1,4 @@
-"""Train the T3 speech-product matcher on Kaggle (free GPU), like scripts/kaggle_t5.py (docs/03-ai.md T3, 07/12).
+"""Train the T3 speech-product matcher on Kaggle (free GPU), like scripts/kaggle_t5.py (docs/models.md T3, 07/12).
 
     uv run python scripts/kaggle_t3.py upload     # export train, val and dev windows, private Kaggle dataset
     uv run python scripts/kaggle_t3.py push       # start the kernel kaggle/t3/train.py

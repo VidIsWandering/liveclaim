@@ -1,4 +1,4 @@
-"""Layer D (docs/02-du-lieu.md §5.7): hand-corrected reference transcripts for T1.
+"""Layer D (docs/dataset.md): hand-corrected reference transcripts for T1.
 
     uv run python scripts/layer_d.py select     # dataset/layer_d.json: 12 segments of 5 minutes
     uv run python scripts/layer_d.py sample     # the 150 utterances the owner corrects (decided 15/11)
@@ -16,7 +16,7 @@ those. An utterance whose words cannot be made out at all is marked "unclear": i
 the count is reported. Every edit is appended to data/labeling/layer_d/corrections.jsonl on the spot; the
 last line of an utterance wins, so nothing is lost when the browser closes. The page shows the
 session catalog and the keyframe nearest each utterance, to help with names. Unsure names are marked
-rather than researched at length (docs/annotation-guideline.md §4); `status` lists them.
+rather than researched at length (docs/annotation-guideline.md); `status` lists them.
 
 Claude can draft a segment (scripts/prompts/layer_d_segment.md) but cannot hear it: the owner listens
 to every utterance and the audio decides. A saved edit always wins over a proposal. Train segments get

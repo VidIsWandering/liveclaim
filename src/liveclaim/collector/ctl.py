@@ -1,4 +1,4 @@
-"""Operate an evening collection run (docs/07-van-hanh-thu-thap.md).
+"""Operate an evening collection run (docs/dataset.md).
 
     uv run python -m liveclaim.collector.ctl start [--until 01:00] [--max-parallel 6] [--ahead-slots 4] [--pilot]
     uv run python -m liveclaim.collector.ctl status

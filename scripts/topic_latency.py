@@ -1,4 +1,4 @@
-"""Latency of a derived Kafka topic from data alone (docs/04-he-thong.md §1, principle 6).
+"""Latency of a derived Kafka topic from data alone (docs/architecture.md, principle 6).
 
     uv run python scripts/topic_latency.py lc.transcript transcribed_ms [--seconds 20] [--since-min 15]
 

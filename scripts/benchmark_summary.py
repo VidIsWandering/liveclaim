@@ -1,4 +1,4 @@
-"""Summary tables of the benchmark protocol (scripts/benchmark_protocol.py) for docs/05-danh-gia.md §2.
+"""Summary tables of the benchmark protocol (scripts/benchmark_protocol.py) for docs/evaluation.md.
 
     uv run python scripts/benchmark_summary.py [--labels protocol_r1 protocol_r2] [--llm protocol_llm_r1]
 

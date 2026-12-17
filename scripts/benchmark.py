@@ -1,11 +1,11 @@
-"""System benchmark (docs/05-danh-gia.md §2): N replayed sessions at their original pace.
+"""System benchmark (docs/evaluation.md): N replayed sessions at their original pace.
 
     uv run python scripts/benchmark.py --streams 1 2 4 8 16 --minutes 35 --warmup 5 --label embedded
 
 The pipeline and the sessions must be up and staged. For each N the first N staged sessions play together. Every
 10 s the run samples the backlog (utterances sent minus transcripts written, a proxy for Kafka lag that also holds
 for Spark, which commits no consumer offsets) and CPU and memory of each container. After the replay, latency comes
-from timestamps in the messages (docs/04-he-thong.md §1, principle 6), for messages emitted after the warm-up.
+from timestamps in the messages (docs/architecture.md, principle 6), for messages emitted after the warm-up.
 Results go to data/benchmark/<label>_<N>.json, one per configuration.
 """
 

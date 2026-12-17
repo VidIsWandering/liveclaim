@@ -1,5 +1,5 @@
 """T3: which catalog product the seller is on, online, from speech, pinned cards and, where it is unsure, a VLM
-reading the keyframe (docs/03-ai.md).
+reading the keyframe (docs/models.md).
 
 An HMM over the session's products and NONE. Transitions are sticky, since a seller stays on one product
 for a while; the emission of each state adds the pinned card and a lexical match of the catalog name.
@@ -39,7 +39,7 @@ class Params:
     lex: float = 0.0  # weight of the lexical score
     none: float = -1.0  # log bonus of NONE
     # Log bonus of the VLM's answer (services/vlm.py), applied once when it arrives. Where it is asked the belief is
-    # nearly flat, so any bonus from 0.5 to 4 tips it the same way on the 60-utterance sample (docs/03-ai.md T3).
+    # nearly flat, so any bonus from 0.5 to 4 tips it the same way on the 60-utterance sample (docs/models.md T3).
     vision: float = 2.0
 
 

@@ -1,5 +1,5 @@
 """Kaggle kernel: T2 baseline. Word-level tagging of claim spans over 6 aspects plus a 3-way risk head
-(docs/03-ai.md), compared across encoders, context and tag scheme, then the best run is exported to
+(docs/models.md), compared across encoders, context and tag scheme, then the best run is exported to
 ONNX int8 for the Spark UDF.
 
 Gold spans are long (mean 12 words) and the first run predicted them in fragments, so same-aspect

@@ -7,7 +7,7 @@ Watch a channel list and record whoever goes live, within the parallel/per-chann
 from --until on, start nothing new and exit once running sessions finish:
     uv run python -m liveclaim.collector.run watch private/channels/selected.csv --until 01:00
 
-Day-to-day operation goes through liveclaim.collector.ctl (docs/07-van-hanh-thu-thap.md).
+Day-to-day operation goes through liveclaim.collector.ctl (docs/dataset.md).
 """
 
 from __future__ import annotations

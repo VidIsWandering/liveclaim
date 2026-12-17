@@ -1,4 +1,4 @@
-"""Verdicts and alert rules of Q3 (docs/03-ai.md, "Quy tắc cảnh báo"); AUDIENCE comes from the T5 viewer signals.
+"""Verdicts and alert rules of Q3 (docs/models.md, "Quy tắc cảnh báo"); AUDIENCE comes from the T5 viewer signals.
 
 T2 decides the risk level and the rule engine explains it. Measured on the gold spans of the held-out
 channels (07/11/2026): T2 alone reaches macro-F1 0.80 and VI_PHAM precision 0.84, recall 0.78; the rules

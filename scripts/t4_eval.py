@@ -1,4 +1,4 @@
-"""Evaluate T4 on the held-out channels (docs/05-danh-gia.md): level and citations, then sample explanations.
+"""Evaluate T4 on the held-out channels (docs/evaluation.md): level and citations, then sample explanations.
 
     uv run python scripts/t4_eval.py --no-llm
     uv run python scripts/t4_eval.py --no-llm --dev       # reviewed dev spans against every train precedent

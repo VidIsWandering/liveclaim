@@ -1,4 +1,4 @@
-"""Layer C (docs/02-du-lieu.md §5.6): viewer comments, labeled with an intent and the product they mention.
+"""Layer C (docs/dataset.md): viewer comments, labeled with an intent and the product they mention.
 
     uv run python scripts/layer_c.py sample [--extra train=1600 dev=270 test=410]
     uv run python scripts/layer_c.py brief train 1    # data/labeling/layer_c/train_01.txt: one proposal run
@@ -6,7 +6,7 @@
     uv run python scripts/layer_c.py audit-brief dev 1    # audit_dev_01.txt: comments the owner reviews, with the proposal
     uv run python scripts/layer_c.py audit-check dev 1    # validate audit_dev_01.jsonl
     uv run python scripts/layer_c.py serve            # labeling and review page on http://localhost:28098
-    uv run python scripts/layer_c.py --relabel brief test 1   # the 10% re-label of test (docs/02-du-lieu.md §5.8
+    uv run python scripts/layer_c.py --relabel brief test 1   # the 10% re-label of test (docs/dataset.md
     uv run python scripts/layer_c.py --relabel serve          # step 5); every command takes --relabel
     uv run python scripts/layer_c.py status
 
@@ -18,7 +18,7 @@ split's sessions, evenly over time and spread over channels, so that a few busy 
 item lists its `copies`. Comment ids are `<session_id>:<line of events.jsonl.gz>`, the ids the replay gives `lc.comment`,
 so the streaming T5 can be scored on them. Train and dev get a proposal from Claude Haiku that the owner reviews; test
 (decided 06/12/2026, as layers A and B on 29/11) gets one from Claude Sonnet, then Claude Opus audits all of it and the
-owner reviews all of it, with guideline v18 frozen (docs/02-du-lieu.md §5.8). Every save on the page is appended to
+owner reviews all of it, with guideline v18 frozen (docs/dataset.md). Every save on the page is appended to
 `labels.jsonl`; the last line of a comment wins.
 
 The owner reviews all of dev but only a fixed 20% of train (decided 24/11/2026): that sample measures how often Haiku

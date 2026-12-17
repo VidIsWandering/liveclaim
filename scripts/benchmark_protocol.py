@@ -1,4 +1,4 @@
-"""The benchmark protocol of docs/05-danh-gia.md §2, unattended and inside a time window.
+"""The benchmark protocol of docs/evaluation.md, unattended and inside a time window.
 
     setsid nohup uv run python scripts/benchmark_protocol.py --start 00:00 --deadline 07:45 \\
         > data/benchmark/protocol.log 2>&1 &

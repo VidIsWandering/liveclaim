@@ -1,4 +1,4 @@
-# LiveClaim development stack (docs/04-he-thong.md). Start what you need, e.g.:
+# LiveClaim development stack (docs/architecture.md). Start what you need, e.g.:
 #   docker compose -f infra/docker-compose.yml --profile core up -d
 # Host ports use the 2xxxx range so the stack does not clash with other local services.
 name: liveclaim
@@ -229,7 +229,7 @@ services:
     # Qwen3-VL-4B (GGUF Q4_K_M) for T4 and, with the vision projector, T3. One slot: a second adds no throughput
     # on this CPU (12/10), and one slot keeps the fixed legal prefix in its cache. Four threads leave the streaming
     # path its cores: with ten, alert latency went from 16 s to 25-36 s. A quarter of the default CPU weight: the
-    # drafts take idle cycles and give way to the streaming path under load (docs/05-danh-gia.md §3).
+    # drafts take idle cycles and give way to the streaming path under load (docs/evaluation.md).
     cpu_shares: ${LLM_CPU_SHARES:-256}
     command: >
       -m /models/Qwen3VL-4B-Instruct-Q4_K_M.gguf --mmproj /models/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf

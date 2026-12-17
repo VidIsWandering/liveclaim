@@ -30,12 +30,13 @@ from pathlib import Path
 
 from liveclaim.rules.engine import match
 
-GUIDELINE = Path("docs/annotation-guideline.md")
-DATA_DOC = Path("docs/02-du-lieu.md")
+# The full Vietnamese guideline and the data notes holding its rule table ship with the dataset, under data/.
+GUIDELINE = Path("data/guideline/annotation-guideline.md")
+DATA_DOC = Path("data/guideline/data-notes.md")
 LEGAL = Path("legal/text")
 GUIDE_SECTIONS = {"HD1.2": "### 1.2", "HD2.1": "### 2.1", "HD2.2": "### 2.2", "HD2.3": "### 2.3",
                   "HD2.4": "### 2.4", "HD2.5": "### 2.5", "HD2.6": "### 2.6"}
-# Legal provisions behind the rules (docs/02-du-lieu.md §5.4), quoted from the corpus.
+# Legal provisions behind the rules (docs/dataset.md), quoted from the corpus.
 LAWS = {
     "ND342-D4": ("nd-342-2025-ndcp", "#### Điều 4.", "NĐ 342/2025/NĐ-CP, Điều 4"),
     "PL03-MP": ("tt-06-2011-byt", "## Phụ lục số 03-MP", "Thông tư 06/2011/TT-BYT, Phụ lục 03-MP"),
@@ -326,13 +327,13 @@ def appendix_html() -> str:
         appendix.append(f'<details id="{key}"><summary>{key}: {html.escape(section(guide, head).splitlines()[0].lstrip("# "))}</summary>'
                         f'<div class=q>{md(section(guide, head))}</div></details>')
     rule_table = section(DATA_DOC.read_text(encoding="utf-8"), "### 5.4")
-    appendix.append(f'</section><section id="appB"><h2>Phụ lục B: bảng quy tắc rủi ro (docs/02-du-lieu.md §5.4)</h2><div class=q>{md(rule_table)}</div>')
+    appendix.append(f'</section><section id="appB"><h2>Phụ lục B: bảng quy tắc rủi ro (docs/dataset.md)</h2><div class=q>{md(rule_table)}</div>')
     appendix.append("<p>Văn bản luật mà từng rule viện dẫn:</p><ul>" + "".join(
         f'<li id="{r}"><b>{r}</b>: ' + ", ".join(f'<a href="#{law}">{LAWS[law][2]}</a>' for law in laws) + "</li>"
         for r, laws in RULE_LAWS.items()) + "</ul></section>")
     appendix.append('<section id="appC"><h2>Phụ lục C: văn bản luật (trích nguyên văn từ kho luật của dự án)</h2>'
                     "<p>Nguồn: <code>legal/text/</code>, trích từ bản gốc trên Công báo; hiệu lực kiểm tra ngày 11/10/2026 "
-                    "(<code>docs/08-kho-luat.md</code>).</p>")
+                    "(<code>docs/dataset.md</code>).</p>")
     for key, (doc, head, title) in LAWS.items():
         text = section((LEGAL / f"{doc}.md").read_text(encoding="utf-8"), head)
         appendix.append(f'<details id="{key}"><summary>{html.escape(title)}</summary><div class=q>{md(text)}</div></details>')

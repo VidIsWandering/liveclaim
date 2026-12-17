@@ -1,4 +1,4 @@
-"""T4: legal assessment of a flagged claim (docs/03-ai.md).
+"""T4: legal assessment of a flagged claim (docs/models.md).
 
 Level, rule and citation come from two cheap sources, and the LLM only explains them. Measured on the held-out
 channels (07/11/2026): Qwen3-VL-4B deciding by itself with precedents reached macro-F1 0.63, flagged 14 of 20
@@ -9,7 +9,7 @@ agreement goes to the moderator as a confidence signal. On the reviewed dev chan
 precision fell to 0.50 and the higher of the two to 0.674 against the vote's 0.728, so a violation now needs the
 vote (`combine`): 0.725 on dev, 0.795 on val.
 
-Matching spoken claims against spoken claims works where matching them against law text does not (docs/03-ai.md).
+Matching spoken claims against spoken claims works where matching them against law text does not (docs/models.md).
 The articles' verbatim text sits in a fixed prompt prefix, which llama.cpp keeps in its cache. All law text comes
 from `legal/text/` through `liveclaim.legal`; nothing here restates a provision. The output is a flag for a person.
 """
@@ -32,7 +32,7 @@ PREFIX_IDS = [
     "vbhn-88-2025-vpqh:D8:K11", "nd-87-2026-ndcp:D50:K2:a", "luat-122-2025-qh15:D24:K4",
     "vbhn-88-2025-vpqh:D15a:K3:a", "nd-87-2026-ndcp:D51:K3", "vbhn-55-2026-bct:D10:K1",
 ]
-# Prompt v2 (07/12/2026): with v1, reviewed ratings on test (docs/05-danh-gia.md §1c) found the drafts calling claims
+# Prompt v2 (07/12/2026): with v1, reviewed ratings on test (docs/evaluation.md) found the drafts calling claims
 # "misleading as a drug" where that did not fit (36 of 98) and writing "vi phạm", mostly "không vi phạm" (21); CAN_CAN_CU
 # reasons were the weakest. v2 says what each level's reason should point at, names the rule table's sign for the
 # level's rules, and keeps rule codes out of the examples. Chosen against v1 on dev (scripts/t4_eval.py --prompt).
@@ -51,7 +51,7 @@ LEVEL_GUIDE = {
                   "\"thuốc\" hay \"gây hiểu nhầm là thuốc\".",
     "KHONG_RUI_RO": "Nêu vì sao lời nói chỉ là mô tả, cảm nhận hay thông tin thông thường, không cần chứng minh thêm.",
 }
-# The sign of each rule, from the rule table (docs/02-du-lieu.md §5.4), without its code; for CAN_CAN_CU, what is to be
+# The sign of each rule, from the rule table (docs/dataset.md), without its code; for CAN_CAN_CU, what is to be
 # shown. Only rules whose level is the assessed one are given, so a downgraded violation is not argued as a drug claim.
 SIGNS = {
     "R01": "gán công dụng điều trị, chữa hay loại bỏ một bệnh, tình trạng da",

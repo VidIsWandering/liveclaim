@@ -1,4 +1,4 @@
-"""Q0 ingest (docs/04-he-thong.md §4): the input and derived topics into one Delta bronze table on HDFS.
+"""Q0 ingest (docs/architecture.md): the input and derived topics into one Delta bronze table on HDFS.
 
 One streaming query subscribes to the lc.* topics and appends each micro-batch to
 bronze/events, partitioned by date and topic, with a Delta idempotent write (txnAppId + txnVersion

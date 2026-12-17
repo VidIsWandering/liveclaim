@@ -1,4 +1,4 @@
-"""T5 baseline on layer C (docs/03-ai.md T5): the rule intents and the product linking against the labels.
+"""T5 baseline on layer C (docs/models.md T5): the rule intents and the product linking against the labels.
 
     uv run python scripts/t5_eval.py [--split train dev test] [--classifier models/t5]
 

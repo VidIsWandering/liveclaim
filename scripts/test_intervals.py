@@ -1,4 +1,4 @@
-"""95% bootstrap intervals for the test numbers of docs/05-danh-gia.md §1c (T2–T5), from the same code paths as the
+"""95% bootstrap intervals for the test numbers of docs/evaluation.md (T2–T5), from the same code paths as the
 evaluation scripts, so the point values match the table.
 
     uv run python scripts/test_intervals.py [--resamples 2000] [--out data/derived/test_intervals.json]

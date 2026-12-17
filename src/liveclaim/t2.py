@@ -1,4 +1,4 @@
-"""T2 inference: claim spans, aspect and risk from a transcript, on ONNX int8 (docs/03-ai.md).
+"""T2 inference: claim spans, aspect and risk from a transcript, on ONNX int8 (docs/models.md).
 
 Pure CPU with onnxruntime and tokenizers, no torch, so it runs inside a Spark Python worker (Embedded)
 and behind an HTTP service (Served) unchanged: the Embedded vs Served comparison uses this one class.

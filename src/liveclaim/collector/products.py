@@ -33,7 +33,7 @@ DOMAIN_CLASSES = {
     "Chăm sóc tóc": "haircare",
     "Nước hoa": "fragrance",
 }
-# Thông tư 06/2011 cosmetics for facial and body skin (docs/02-du-lieu.md §1).
+# Thông tư 06/2011 cosmetics for facial and body skin (docs/dataset.md).
 IN_DOMAIN = {"skincare", "bodycare"}
 # TikTok Shop files makeup removers (micellar water, cleansing oil) under "Trang điểm > Tẩy trang";
 # the project scope counts them as skincare.

@@ -12,7 +12,7 @@ the PhoWhisper utterances, the session catalog and the card pins in window time,
 one short text file per window (w<k>.txt) that a proposer reads instead of the JSON. `examples`
 writes the reviewed pilot spans of a train window in the proposers' line format (examples_v2.md).
 
-Windows follow docs/02-du-lieu.md §5.1: one starts in the first half hour of the session, one in
+Windows follow docs/dataset.md: one starts in the first half hour of the session, one in
 the second, at random positions with a fixed seed. The window's audio is cut from the original
 AAC track into data/labeling/audio/ (served to Label Studio as local files). Transcripts come from
 PhoWhisper (data/transcripts/phowhisper/) or, until those exist, the Zipformer model with the

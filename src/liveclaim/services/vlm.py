@@ -1,4 +1,4 @@
-"""T3's served half: a VLM names the product where the tracker is unsure (docs/03-ai.md T3).
+"""T3's served half: a VLM names the product where the tracker is unsure (docs/models.md T3).
 
     python -m liveclaim.services.vlm          (compose profile llm, beside the LLM it calls)
 

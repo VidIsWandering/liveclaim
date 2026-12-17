@@ -2,7 +2,7 @@
 
 Labels come from PhoWhisper transcripts (lower case, punctuation), while the streaming ASR gives upper
 case without punctuation. Both are reduced to NFC lower-case words without punctuation, so the model
-never learns a cue that is missing at inference time (docs/03-ai.md, T2).
+never learns a cue that is missing at inference time (docs/models.md, T2).
 """
 
 from __future__ import annotations

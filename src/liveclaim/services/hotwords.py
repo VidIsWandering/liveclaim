@@ -1,4 +1,4 @@
-"""Hotwords for T1 from a session's product catalog (docs/03-ai.md)."""
+"""Hotwords for T1 from a session's product catalog (docs/models.md)."""
 
 from __future__ import annotations
 

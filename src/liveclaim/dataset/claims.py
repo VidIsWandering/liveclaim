@@ -1,10 +1,10 @@
-"""Export reviewed layer A labels as word-level examples for T2 (docs/03-ai.md).
+"""Export reviewed layer A labels as word-level examples for T2 (docs/models.md).
 
     uv run python -m liveclaim.dataset.claims --out data/kaggle/t2_input/claims.jsonl
 
 One line per usable utterance: the normalized words, the claim spans as word ranges with aspect and
 risk, and the two utterances before it inside the window as context. Utterances skipped as
-hallucination or unreadable are left out (docs/02-du-lieu.md §5.2). Reasons, rules and product codes
+hallucination or unreadable are left out (docs/dataset.md). Reasons, rules and product codes
 stay behind: T2 does not need them, and this file is what leaves the machine for Kaggle.
 
 Train channels are split into `train` and `val` folds by channel, so that a baseline can be judged

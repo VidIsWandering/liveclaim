@@ -1,4 +1,4 @@
-"""Kaggle kernel: T5 intent classifier (docs/03-ai.md T5). Fine-tunes an encoder to put a viewer comment in one of
+"""Kaggle kernel: T5 intent classifier (docs/models.md T5). Fine-tunes an encoder to put a viewer comment in one of
 four intents, with or without the seller's last two utterances as a second segment (keyword answers such as "0đ"
 mean what the seller just asked for), over a few seeds; the best run on dev is exported to ONNX int8 for the
 Spark UDF.

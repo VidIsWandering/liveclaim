@@ -1,4 +1,4 @@
-"""Re-label agreement (docs/02-du-lieu.md §5.8 step 5): the 10% of test labeled again, against the reviewed labels.
+"""Re-label agreement (docs/dataset.md, consistency): the 10% of test labeled again, against the reviewed labels.
 
     uv run python scripts/agreement.py a    # layers A and B on the two re-labeled test windows (data/labeling/main/r01)
     uv run python scripts/agreement.py c    # layer C on the fixed 10% of test comments (data/labeling/layer_c/relabel)

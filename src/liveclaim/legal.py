@@ -1,9 +1,9 @@
-"""Chunks of the legal corpus for T4 (docs/03-ai.md): one per Khoản, or per Điểm when a clause has points.
+"""Chunks of the legal corpus for T4 (docs/models.md): one per Khoản, or per Điểm when a clause has points.
 
 Every chunk keeps the verbatim text and an id such as `nd-342-2025-ndcp:D4:K2`, the only thing T4 may cite.
 Only documents in `legal/sources.json` that are in force enter the index, except two kinds of exclusion and
 one exception. Excluded: amending acts already merged into a consolidated text (Luật 75/2025 in VBHN 88) and
-TT 34/2025, which does not touch advertising. Exception: TT 06/2011 is marked `check` (docs/08-kho-luat.md §6,
+TT 34/2025, which does not touch advertising. Exception: TT 06/2011 is marked `check` (docs/dataset.md,
 item 1); Điều 2 and Phụ lục 03-MP enter with that status on the chunk, because rules R01 and R02 rest on the
 appendix, while its Chương VI on advertising stays out until its force is verified.
 """
@@ -27,7 +27,7 @@ POINT = re.compile(r"^([a-zđ])\)\s+(.*)$")
 FOOTNOTE = re.compile(r"\[\^\d+\]:?")
 APPENDIX = re.compile(r"^#{1,6}\s.*(?<!\d)0?3-MP", re.IGNORECASE)
 MAX_CHARS = 1500  # forms in the annexes of some decrees run on after the last article
-# The bases of docs/02-du-lieu.md §5.4 as chunk ids, verified against the originals in docs/08-kho-luat.md §5.
+# The bases of docs/dataset.md as chunk ids, verified against the originals in docs/dataset.md.
 RULE_CHUNKS = {
     "R01": ["nd-342-2025-ndcp:D4:K2", "nd-87-2026-ndcp:D70:K4:b", "tt-06-2011-byt:PL03"],
     "R02": ["tt-06-2011-byt:PL03", "nd-342-2025-ndcp:D4:K2"],

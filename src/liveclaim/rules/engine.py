@@ -1,7 +1,7 @@
-"""Rule engine for the risk rules R01-R12: the cheap first step of the T4 cascade (docs/03-ai.md).
+"""Rule engine for the risk rules R01-R12: the cheap first step of the T4 cascade (docs/models.md).
 
-The rules, their default levels and legal bases come from docs/02-du-lieu.md §5.4 (bases verified
-against the legal corpus, docs/08-kho-luat.md §5); the cues follow docs/annotation-guideline.md.
+The rules, their default levels and legal bases come from docs/dataset.md (bases verified
+against the legal corpus, docs/dataset.md); the cues follow docs/annotation-guideline.md.
 A hit is a candidate for the guideline's levels, not a verdict: cues are surface patterns on ASR
 text (lower case, numbers mostly spelled out), so precision and recall are measured against the
 gold labels of layer A before anything relies on them.
@@ -37,7 +37,7 @@ class Rule:
     id: str
     level: str
     aspect: str
-    basis: str  # verbatim from the rule table in docs/02-du-lieu.md §5.4
+    basis: str  # verbatim from the rule table in docs/dataset.md
     cues: tuple[str, ...]
     require: str | None = None  # another cue that must occur in the same utterance
     exclude: str | None = None  # wording within EXCLUDE_WINDOW characters of a cue that drops it

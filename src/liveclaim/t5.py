@@ -1,7 +1,7 @@
-"""T5: viewer signals per product (docs/03-ai.md). Each comment gets an intent and the product it is about.
+"""T5: viewer signals per product (docs/models.md). Each comment gets an intent and the product it is about.
 
 The intent here is the rule baseline: Vietnamese keyword and teencode patterns, taken in the guideline's priority
-NGHI_NGO_PHAN_ANH > Y_DINH_MUA > HOI_THONG_TIN > KHAC (docs/annotation-guideline.md §3). The fine-tuned classifier of
+NGHI_NGO_PHAN_ANH > Y_DINH_MUA > HOI_THONG_TIN > KHAC (docs/annotation-guideline.md). The fine-tuned classifier of
 the design replaces `intent_of` once layer C has labels, and is scored against it.
 
 The product is what the seller is on when the comment arrives, from the T3 tracker's history. Measured on the layer C

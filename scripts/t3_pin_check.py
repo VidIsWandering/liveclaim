@@ -7,7 +7,7 @@
     uv run python scripts/t3_pin_check.py ask --prompt pin --folds test         # once, with the variant chosen
 
 On test, T3 falls from 0.675 (dev) to 0.548, mostly on channels that pin a card other than the product being
-presented: the tracker follows the pin (docs/03-ai.md T3), and the VLM is only asked when there is no pin. Here the
+presented: the tracker follows the pin (docs/models.md T3), and the VLM is only asked when there is no pin. Here the
 VLM is asked about the pinned card too, at most once every 2 minutes of a session, at a claim utterance with a pin
 (the pipeline's rate, ASK_EVERY_MS). The answer arrives DELAY seconds after the utterance ends, as in the stack.
 

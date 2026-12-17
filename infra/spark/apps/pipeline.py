@@ -1,4 +1,4 @@
-"""LiveClaim streaming application (docs/04-he-thong.md §4): the queries of the alert path in one Spark
+"""LiveClaim streaming application (docs/architecture.md): the queries of the alert path in one Spark
 application, so that they share the worker's cores through FAIR pools.
 
     spark-submit pipeline.py q0 q1 q23        (the default; q2 q3 instead of q23 runs the two halves apart)
@@ -11,11 +11,11 @@ Q2   the claim half of Q23 alone -> lc.claim; Q3 the alert half alone, from lc.c
 
 Q23 is Q2 and Q3 fused: each stateful operator in the chain costs about a second a batch whatever the load
 (timeout check, state commit), so one operator halved latency at 16 streams with identical output
-(docs/04-he-thong.md, Q23). It keeps per session the HMM belief over the catalog (T3), the card changes, the last
+(docs/architecture.md, Q23). It keeps per session the HMM belief over the catalog (T3), the card changes, the last
 utterances if the T2 model reads context, the tracker's product history that T5 links comments with, when it last
 asked the VLM, and the alert rules' dedupe state. The VLM (services/vlm.py) answers about a minute later on lc.vision;
 the answer enters the tracker as evidence, so it is a loop through Kafka rather than a call inside the batch. T5 lives here rather than in a Q4 of its own for the same reason: its product state is T3's. Rows of one group arrive unordered
-inside a micro-batch, so they are sorted first (docs/04-he-thong.md §10). Kafka sinks are at-least-once: a batch
+inside a micro-batch, so they are sorted first (docs/architecture.md). Kafka sinks are at-least-once: a batch
 replayed after a crash sends its messages again, and readers upsert by id (principle 4). Every output carries the
 input's emitted_ms and its own wall clock, so latency comes from data alone (principle 6).
 """

@@ -9,7 +9,7 @@ Topics, all keyed by session id so that one session stays in order on one partit
     lc.shopping   product card pinned or closed; products mentioned by cart updates
     lc.room       viewer counts, at most one message every ROOM_EVERY_MS
 
-Media never travels through Kafka (claim-check, docs/04-he-thong.md §1): messages carry HDFS
+Media never travels through Kafka (claim-check, docs/architecture.md): messages carry HDFS
 paths, staged beforehand by `liveclaim.replay.stage`. Every payload has the schema version "v" and
 "t_ms", the session time at which live mode emits it; an utterance is emitted when it ends, as a
 streaming VAD would. The engine adds "emitted_ms" (wall clock) when it sends a message.

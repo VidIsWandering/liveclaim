@@ -1,4 +1,4 @@
-"""Evaluate T3 baselines on the reviewed layer B windows (docs/05-danh-gia.md): the product of each
+"""Evaluate T3 baselines on the reviewed layer B windows (docs/evaluation.md): the product of each
 utterance against the gold segment, and of each claim against its gold product.
 
     uv run python scripts/t3_eval.py [--dev] [--test]
