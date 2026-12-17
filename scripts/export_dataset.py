@@ -11,6 +11,7 @@ Writes, under OUT_DIR:
   catalogs/           product catalog of every session (codes P01, P02... as used in the labels)
   window_audio/       audio of each labeled window (the `audio` field of layer_ab.jsonl)
   README.md           the release description (dataset/RELEASE.md)
+  guideline/          the full annotation guideline, in Vietnamese
   split.json, windows.json, layer_d_segments.json   channel split and sampling registries
 
 Media (audio, keyframes, evidence video, comments and shopping events) stay in the per-session archive folders;
@@ -107,6 +108,10 @@ def main() -> None:
                          ("layer_d.json", "layer_d_segments.json")):
         shutil.copy2(REGISTRY / name, out / target)
     shutil.copy2(REGISTRY / "RELEASE.md", out / "README.md")
+    guideline = Path("docs/annotation-guideline.md")
+    if guideline.exists():
+        (out / "guideline").mkdir(exist_ok=True)
+        shutil.copy2(guideline, out / "guideline" / guideline.name)
     for src, dst in ((DATA / "transcripts/phowhisper", out / "transcripts"),
                      (DATA / "derived/catalog", out / "catalogs"),
                      (DATA / "labeling/audio", out / "window_audio")):

@@ -37,6 +37,7 @@ Splits are by channel, so the test channels never appear in training or model se
 | `transcripts/<session>.jsonl` | PhoWhisper-large transcript of each session: `utterance_id`, `part`, `start_ms`, `end_ms`, `text` |
 | `catalogs/<session>.json` | Product catalog of each session from the shopping events: `code`, `product_id`, `name`, `shop_name`, `categories`, `domain_class`, `price`, `first_seen_ms`, pinning (`pinned`, `pinned_ms`), `keyframe` |
 | `window_audio/<window_id>.m4a` | Audio of each labeled window |
+| `guideline/annotation-guideline.md` | The full annotation guideline (Vietnamese), with the risk rules and their legal bases |
 | `sessions/<session>/` | Media archive of each session (below) |
 
 ### `layer_ab.jsonl`
