@@ -116,7 +116,7 @@ Model weights are not in the repository. The claim extractor, the intent classif
 - Only public livestreams were recorded, without logging in.
 - Viewer identities are replaced with a salted hash before anything is written to disk. The salt and any API keys live only in `.env`.
 - Channels are referred to by codes (`CH01`, `CH02`, ...). Raw media, comments, transcripts and model weights are not in this repository, and raw media are not distributed.
-- ViLiveClaim (labels of all four layers, transcripts, catalogs and the per-session media) is shared for non-commercial research and education. [dataset/RELEASE.md](dataset/RELEASE.md) describes the release and its terms; `scripts/export_dataset.py` builds it from the working data.
+- ViLiveClaim (labels of all four layers, transcripts, catalogs and the audio of the labeled windows) is shared for non-commercial research and education; the full session recordings are available on request. [dataset/RELEASE.md](dataset/RELEASE.md) describes the release and its terms; `scripts/export_dataset.py` builds it from the working data.
 
 ## License
 

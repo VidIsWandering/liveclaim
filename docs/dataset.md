@@ -118,4 +118,4 @@ A 10% sample was labeled again from scratch by the same process, with new model 
 
 ## Availability
 
-The release holds the labels of all four layers, the transcripts, the session catalogs, the audio of the labeled windows, the full Vietnamese annotation guideline and the per-session media archive; `dataset/RELEASE.md` describes each file and the terms of use.
+The release holds the labels of all four layers, the transcripts, the session catalogs, the audio of the labeled windows and the full Vietnamese annotation guideline; the per-session recordings are available on request. `dataset/RELEASE.md` describes each file and the terms of use.

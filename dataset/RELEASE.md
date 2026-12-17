@@ -1,6 +1,6 @@
 # ViLiveClaim
 
-ViLiveClaim is a Vietnamese dataset of skincare livestream commerce. It contains recordings of public TikTok LIVE sessions with a TikTok Shop cart, and four layers of labels: advertising claims grounded in the session's products, with a legal risk level tied to the law; product segments; viewer comment intents; and hand-corrected transcripts. It was built for LiveClaim, a streaming system that flags risky advertising claims while a livestream is still on air.
+ViLiveClaim is a Vietnamese dataset of skincare livestream commerce. It is built from recordings of public TikTok LIVE sessions with a TikTok Shop cart and has four layers of labels: advertising claims grounded in the session's products, with a legal risk level tied to the law; product segments; viewer comment intents; and hand-corrected transcripts. It was built for LiveClaim, a streaming system that flags risky advertising claims while a livestream is still on air.
 
 ## At a glance
 
@@ -38,7 +38,6 @@ Splits are by channel, so the test channels never appear in training or model se
 | `catalogs/<session>.json` | Product catalog of each session from the shopping events: `code`, `product_id`, `name`, `shop_name`, `categories`, `domain_class`, `price`, `first_seen_ms`, pinning (`pinned`, `pinned_ms`), `keyframe` |
 | `window_audio/<window_id>.m4a` | Audio of each labeled window |
 | `guideline/annotation-guideline.md` | The full annotation guideline (Vietnamese), with the risk rules and their legal bases |
-| `sessions/<session>/` | Media archive of each session (below) |
 
 ### `layer_ab.jsonl`
 
@@ -71,7 +70,9 @@ Intents: `HOI_THONG_TIN` (asks for information), `Y_DINH_MUA` (wants to buy), `N
 
 `utterance_id`, `session_id`, `split`, `text`. In `text`, `<e>…</e>` marks a name (product, brand, ingredient); a name ending in `?` was written as heard; `[?]` marks words that could not be made out.
 
-### `sessions/<session>/` (media)
+### Session media (on request)
+
+As is usual for data collected from social platforms, the recordings themselves are not redistributed in this release: only the audio of the 59 labeled windows is included, so the labels can be checked against what was said. The per-session archive (162 sessions, about 38 GB) is available for non-commercial research on request to the author. Each session folder holds:
 
 | File | Content |
 |---|---|
@@ -89,7 +90,7 @@ Transcripts for labeling come from PhoWhisper-large. For layers A and B, an LLM 
 
 ## Terms of use
 
-- The sessions were public livestreams, recorded without logging in. Rights to the media remain with their owners; the media are shared for non-commercial research and education only.
+- The sessions were public livestreams, recorded without logging in. Rights to the recordings remain with their owners; the window audio in this release, and any media provided on request, are for non-commercial research and education only.
 - The annotations (labels, transcripts, catalogs, registries) are released under CC BY-NC 4.0.
 - Do not try to re-identify viewers.
 - Risk labels are flags for human review under the guideline, not legal findings about any seller.
